@@ -1,0 +1,24 @@
+rules_version = '2';
+
+// No hay contraseña por diseño -entramos con la cédula, sin más- así que la
+// única cerca real que pongo aquí es exigir una sesión anónima de Firebase
+// (la app la abre sola antes de dejar entrar a nadie). Eso saca del medio a
+// cualquiera que le pegue directo a Firestore sin pasar por la app; entre
+// compañeros que ya conocen su propia cédula, confío en que cada quien
+// entra a lo suyo. Si esto llegara a manejar datos más sensibles, aquí es
+// donde habría que subirle el nivel a un login de verdad.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /usuarios/{cedula} {
+      allow read, write: if request.auth != null;
+
+      match /cajas/{numero} {
+        allow read, write: if request.auth != null;
+      }
+
+      match /registros/{fecha} {
+        allow read, write: if request.auth != null;
+      }
+    }
+  }
+}

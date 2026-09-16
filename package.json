@@ -1,0 +1,15 @@
+{
+  "name": "bitacora-archivo-unad",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Bitacora de cajas y carpetas para el monitoreo de archivo - UNAD",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=apps/web",
+    "build": "npm run build --workspace=apps/web",
+    "preview": "npm run preview --workspace=apps/web"
+  }
+}
