@@ -30,12 +30,35 @@ cp apps/web/.env.example apps/web/.env   # y pega ahí tus llaves de Firebase
 npm run dev
 ```
 
+| Comando             | Qué hace                                        |
+| ------------------- | ----------------------------------------------- |
+| `npm run dev`       | Levanta la app en http://localhost:5173         |
+| `npm test`          | Corre los tests de `packages/core` (Vitest)     |
+| `npm run typecheck` | Revisa tipos de TypeScript en todo el monorepo  |
+| `npm run build`     | Compila la app a `apps/web/dist`                |
+
+GitHub Actions corre tests, typecheck y build en cada push a `main`.
+
 ## Base de datos (Firebase)
 
-Ver la consola del proyecto: https://console.firebase.google.com/project/bitacora-archivo-unad/overview
+Consola del proyecto: https://console.firebase.google.com/project/bitacora-archivo-unad/overview
 
-Para desplegar las reglas de seguridad después de cambiarlas:
+La app necesita dos cosas activas en Firebase:
+
+1. **Authentication → Método de acceso → Anónimo** habilitado.
+2. **Firestore Database** creada (en modo producción).
+
+Las reglas (`firestore.rules`) no permiten listar la colección de usuarios y
+validan cada campo de cajas y registros. Para desplegarlas después de
+cambiarlas:
 
 ```bash
 firebase deploy --only firestore:rules --project=bitacora-archivo-unad
 ```
+
+## Despliegue (Vercel)
+
+`vercel.json` ya trae el comando de build y la carpeta de salida. En el
+proyecto de Vercel hay que cargar las mismas seis variables `VITE_FIREBASE_*`
+del `.env` (Settings → Environment Variables) y agregar el dominio de Vercel
+en Firebase (Authentication → Configuración → Dominios autorizados).

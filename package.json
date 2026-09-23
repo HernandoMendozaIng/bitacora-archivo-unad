@@ -10,6 +10,8 @@
   "scripts": {
     "dev": "npm run dev --workspace=apps/web",
     "build": "npm run build --workspace=apps/web",
-    "preview": "npm run preview --workspace=apps/web"
+    "preview": "npm run preview --workspace=apps/web",
+    "test": "npm test --workspace=packages/core",
+    "typecheck": "npm run typecheck --workspaces --if-present"
   }
 }
