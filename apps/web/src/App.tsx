@@ -46,8 +46,11 @@ export default function App() {
   if (usuario === "cargando") return null;
   if (!usuario) return <Login onIngreso={setUsuario} />;
 
-  const cajaActiva = cajas.find((c) => c.estado === "en_progreso") ?? null;
-  const ultimaCaja = [...cajas].sort((a, b) => b.fechaInicio.localeCompare(a.fechaInicio))[0] ?? null;
+  // Ordeno primero para que, si por datos viejos quedaran dos cajas en curso,
+  // siempre se tome la mas reciente y no la que Firestore devuelva primero.
+  const recientes = [...cajas].sort((a, b) => b.fechaInicio.localeCompare(a.fechaInicio));
+  const cajaActiva = recientes.find((c) => c.estado === "en_progreso") ?? null;
+  const ultimaCaja = recientes[0] ?? null;
 
   return (
     <div className="wrap">

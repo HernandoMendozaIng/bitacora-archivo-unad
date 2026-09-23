@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { mensajeError } from "../lib/repo";
 
 export interface ValoresCaja {
   numero: string;
@@ -11,7 +12,7 @@ interface Props {
   valoresIniciales?: Partial<ValoresCaja>;
   numeroOpcional?: boolean;
   textoBoton: string;
-  onEnviar: (valores: ValoresCaja) => void;
+  onEnviar: (valores: ValoresCaja) => Promise<void>;
   onCancelar?: () => void;
 }
 
@@ -23,22 +24,37 @@ export function CajaForm({ valoresIniciales, numeroOpcional, textoBoton, onEnvia
   const [carpetas, setCarpetas] = useState(valoresIniciales?.carpetas?.toString() ?? "");
   const [anio, setAnio] = useState(valoresIniciales?.anioDocumentos?.toString() ?? "");
   const [clasificacion, setClasificacion] = useState(valoresIniciales?.clasificacion ?? "INACTIVA");
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState("");
 
-  function enviar(e: React.FormEvent) {
+  async function enviar(e: React.FormEvent) {
     e.preventDefault();
+    if (enviando) return;
+    setError("");
     const numeroLimpio = numero.trim();
-    const carpetasNum = parseInt(carpetas, 10);
-    if (!numeroOpcional && (!numeroLimpio || !carpetasNum)) return;
+    let valores: ValoresCaja;
     if (numeroOpcional && !numeroLimpio) {
-      onEnviar({ numero: "", carpetas: 0, anioDocumentos: null, clasificacion });
-      return;
+      valores = { numero: "", carpetas: 0, anioDocumentos: null, clasificacion };
+    } else {
+      const carpetasNum = Number(carpetas);
+      const anioNum = anio ? Number(anio) : null;
+      if (!numeroLimpio) return setError("Escribe el número de la caja.");
+      if (!Number.isInteger(carpetasNum) || carpetasNum < 1) {
+        return setError("Las carpetas deben ser un número entero mayor que cero.");
+      }
+      if (anioNum !== null && (!Number.isInteger(anioNum) || anioNum < 1900)) {
+        return setError("El año de los documentos no es válido.");
+      }
+      valores = { numero: numeroLimpio, carpetas: carpetasNum, anioDocumentos: anioNum, clasificacion };
     }
-    onEnviar({
-      numero: numeroLimpio,
-      carpetas: carpetasNum,
-      anioDocumentos: anio ? parseInt(anio, 10) : null,
-      clasificacion,
-    });
+    setEnviando(true);
+    try {
+      await onEnviar(valores);
+    } catch (err) {
+      setError(mensajeError(err));
+    } finally {
+      setEnviando(false);
+    }
   }
 
   return (
@@ -66,10 +82,13 @@ export function CajaForm({ valoresIniciales, numeroOpcional, textoBoton, onEnvia
           </select>
         </div>
       </div>
+      {error && <div className="hint" style={{ color: "var(--danger)" }}>{error}</div>}
       <div className="field-row">
-        <button className="btn-primary" type="submit">{textoBoton}</button>
+        <button className="btn-primary" type="submit" disabled={enviando}>
+          {enviando ? "Guardando…" : textoBoton}
+        </button>
         {onCancelar && (
-          <button className="btn-secondary" type="button" onClick={onCancelar}>Cancelar</button>
+          <button className="btn-secondary" type="button" onClick={onCancelar} disabled={enviando}>Cancelar</button>
         )}
       </div>
     </form>

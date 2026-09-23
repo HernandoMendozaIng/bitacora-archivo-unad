@@ -5,6 +5,7 @@ import { CajaForm, type ValoresCaja } from "./CajaForm";
 import {
   corregirRegistroHoy,
   iniciarCaja,
+  mensajeError,
   registrarMisma,
   terminarCaja,
 } from "../lib/repo";
@@ -19,6 +20,26 @@ interface Props {
 export function HoyPanel({ usuario, cajaActiva, registroHoy, ultimaCaja }: Props) {
   const hoy = hoyStr();
   const [mostrarSiguiente, setMostrarSiguiente] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState("");
+
+  // Los botones sueltos (sigo en la caja, corregir) no pasan por CajaForm,
+  // asi que aqui les doy el mismo trato: bloquear mientras guarda y avisar
+  // si fallo, en vez de dejar al monitor creyendo que quedo registrado.
+  async function ejecutar(accion: () => Promise<void>) {
+    if (ocupado) return;
+    setError("");
+    setOcupado(true);
+    try {
+      await accion();
+    } catch (err) {
+      setError(mensajeError(err));
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  const avisoError = error && <div className="hint" style={{ color: "var(--danger)", marginTop: 12 }}>{error}</div>;
 
   if (registroHoy && registroHoy.fecha === hoy) {
     const texto = registroHoy.estadoDia === "terminada"
@@ -30,10 +51,15 @@ export function HoyPanel({ usuario, cajaActiva, registroHoy, ultimaCaja }: Props
         <div className="hint" style={{ marginBottom: 14 }}>{capitalizar(formatoLargo(hoy))}</div>
         <div>Registro de hoy: {texto}.</div>
         <div className="field-row" style={{ marginTop: 20 }}>
-          <button className="btn-text" onClick={() => corregirRegistroHoy(usuario.cedula, registroHoy)}>
+          <button
+            className="btn-text"
+            disabled={ocupado}
+            onClick={() => ejecutar(() => corregirRegistroHoy(usuario.cedula, registroHoy))}
+          >
             Corregir registro de hoy
           </button>
         </div>
+        {avisoError}
       </div>
     );
   }
@@ -54,10 +80,14 @@ export function HoyPanel({ usuario, cajaActiva, registroHoy, ultimaCaja }: Props
         </div>
         {!mostrarSiguiente ? (
           <div className="field-row" style={{ marginTop: 20 }}>
-            <button className="btn-primary" onClick={() => registrarMisma(usuario.cedula, cajaActiva)}>
+            <button
+              className="btn-primary"
+              disabled={ocupado}
+              onClick={() => ejecutar(() => registrarMisma(usuario.cedula, cajaActiva))}
+            >
               Sigo en esta caja
             </button>
-            <button className="btn-secondary" onClick={() => setMostrarSiguiente(true)}>
+            <button className="btn-secondary" disabled={ocupado} onClick={() => setMostrarSiguiente(true)}>
               Terminé esta caja hoy
             </button>
           </div>
@@ -75,7 +105,7 @@ export function HoyPanel({ usuario, cajaActiva, registroHoy, ultimaCaja }: Props
                 clasificacion: cajaActiva.clasificacion ?? "INACTIVA",
               }}
               onCancelar={() => setMostrarSiguiente(false)}
-              onEnviar={(valores: ValoresCaja) => {
+              onEnviar={async (valores: ValoresCaja) => {
                 const siguiente = valores.numero
                   ? {
                       numero: valores.numero,
@@ -85,12 +115,13 @@ export function HoyPanel({ usuario, cajaActiva, registroHoy, ultimaCaja }: Props
                       clasificacion: valores.clasificacion,
                     }
                   : null;
-                terminarCaja(usuario.cedula, cajaActiva, siguiente);
+                await terminarCaja(usuario.cedula, cajaActiva, siguiente);
                 setMostrarSiguiente(false);
               }}
             />
           </div>
         )}
+        {avisoError}
       </div>
     );
   }
@@ -105,7 +136,7 @@ export function HoyPanel({ usuario, cajaActiva, registroHoy, ultimaCaja }: Props
           anioDocumentos: ultimaCaja?.anioDocumentos ?? null,
           clasificacion: ultimaCaja?.clasificacion ?? "INACTIVA",
         }}
-        onEnviar={(valores: ValoresCaja) => {
+        onEnviar={(valores: ValoresCaja) =>
           iniciarCaja(
             {
               numero: valores.numero,
@@ -115,9 +146,8 @@ export function HoyPanel({ usuario, cajaActiva, registroHoy, ultimaCaja }: Props
               clasificacion: valores.clasificacion,
             },
             hoy,
-            "inicio",
-          );
-        }}
+          )
+        }
       />
     </div>
   );

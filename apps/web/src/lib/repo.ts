@@ -3,8 +3,10 @@ import {
   deleteDoc,
   doc,
   onSnapshot,
+  runTransaction,
   setDoc,
   updateDoc,
+  writeBatch,
   type Unsubscribe,
 } from "firebase/firestore";
 import type { Caja, RegistroDiario } from "@bitacora/core";
@@ -22,6 +24,16 @@ function cajaDoc(cedula: string, numero: string) {
 }
 function registroDoc(cedula: string, fecha: string) {
   return doc(db, "usuarios", cedula, "registros", fecha);
+}
+
+// El numero de caja es el id del documento, asi que registrar otra vez un
+// numero que ya existe pisaria la caja vieja sin avisar. Mejor frenar y
+// que el monitor revise el numero.
+export class CajaDuplicadaError extends Error {
+  constructor(numero: string) {
+    super(`La caja ${numero} ya está registrada. Revisa el número o edítala en el historial.`);
+    this.name = "CajaDuplicadaError";
+  }
 }
 
 export function escucharCajas(
@@ -50,8 +62,8 @@ export interface DatosNuevaCaja {
   clasificacion: string | null;
 }
 
-export async function iniciarCaja(datos: DatosNuevaCaja, fecha: string, accion: "inicio") {
-  const caja: Caja = {
+function nuevaCaja(datos: DatosNuevaCaja, fecha: string): Caja {
+  return {
     numero: datos.numero,
     carpetas: datos.carpetas,
     fechaInicio: fecha,
@@ -61,14 +73,23 @@ export async function iniciarCaja(datos: DatosNuevaCaja, fecha: string, accion: 
     anioDocumentos: datos.anioDocumentos,
     clasificacion: datos.clasificacion,
   };
-  await setDoc(cajaDoc(datos.monitorCedula, datos.numero), caja);
-  const registro: RegistroDiario = {
-    fecha,
-    cajaNumero: datos.numero,
-    carpetas: datos.carpetas,
-    estadoDia: accion,
-  };
-  await setDoc(registroDoc(datos.monitorCedula, fecha), registro);
+}
+
+// Caja y registro del dia van en la misma transaccion: o quedan los dos o
+// ninguno, para que un corte de internet no deje la caja sin su registro.
+export async function iniciarCaja(datos: DatosNuevaCaja, fecha: string) {
+  const ref = cajaDoc(datos.monitorCedula, datos.numero);
+  await runTransaction(db, async (tx) => {
+    if ((await tx.get(ref)).exists()) throw new CajaDuplicadaError(datos.numero);
+    tx.set(ref, nuevaCaja(datos, fecha));
+    const registro: RegistroDiario = {
+      fecha,
+      cajaNumero: datos.numero,
+      carpetas: datos.carpetas,
+      estadoDia: "inicio",
+    };
+    tx.set(registroDoc(datos.monitorCedula, fecha), registro);
+  });
 }
 
 export async function registrarMisma(cedula: string, caja: Caja) {
@@ -88,46 +109,45 @@ export async function terminarCaja(
   siguiente: DatosNuevaCaja | null,
 ) {
   const fecha = hoyStr();
-  await updateDoc(cajaDoc(cedula, caja.numero), { estado: "terminada", fechaFin: fecha });
+  await runTransaction(db, async (tx) => {
+    const refSiguiente = siguiente ? cajaDoc(cedula, siguiente.numero) : null;
+    if (siguiente && refSiguiente && (await tx.get(refSiguiente)).exists()) {
+      throw new CajaDuplicadaError(siguiente.numero);
+    }
 
-  const registro: RegistroDiario = {
-    fecha,
-    cajaNumero: caja.numero,
-    carpetas: caja.carpetas,
-    estadoDia: "terminada",
-  };
-  if (siguiente) {
-    const cajaSiguiente: Caja = {
-      numero: siguiente.numero,
-      carpetas: siguiente.carpetas,
-      fechaInicio: fecha,
-      fechaFin: null,
-      estado: "en_progreso",
-      monitorCedula: cedula,
-      anioDocumentos: siguiente.anioDocumentos,
-      clasificacion: siguiente.clasificacion,
+    tx.update(cajaDoc(cedula, caja.numero), { estado: "terminada", fechaFin: fecha });
+
+    const registro: RegistroDiario = {
+      fecha,
+      cajaNumero: caja.numero,
+      carpetas: caja.carpetas,
+      estadoDia: "terminada",
     };
-    await setDoc(cajaDoc(cedula, siguiente.numero), cajaSiguiente);
-    registro.siguienteNumero = siguiente.numero;
-    registro.siguienteCarpetas = siguiente.carpetas;
-  }
-  await setDoc(registroDoc(cedula, fecha), registro);
+    if (siguiente && refSiguiente) {
+      tx.set(refSiguiente, nuevaCaja({ ...siguiente, monitorCedula: cedula }, fecha));
+      registro.siguienteNumero = siguiente.numero;
+      registro.siguienteCarpetas = siguiente.carpetas;
+    }
+    tx.set(registroDoc(cedula, fecha), registro);
+  });
 }
 
 // Si me equivoco marcando el cierre del dia, esto deshace exactamente lo
 // que "terminarCaja" hizo: reabre la caja y, si alcance a crear la
 // siguiente por error, la borra tambien.
 export async function corregirRegistroHoy(cedula: string, registro: RegistroDiario) {
+  const batch = writeBatch(db);
   if (registro.estadoDia === "terminada") {
-    await updateDoc(cajaDoc(cedula, registro.cajaNumero), {
+    batch.update(cajaDoc(cedula, registro.cajaNumero), {
       estado: "en_progreso",
       fechaFin: null,
     });
     if (registro.siguienteNumero) {
-      await deleteDoc(cajaDoc(cedula, registro.siguienteNumero));
+      batch.delete(cajaDoc(cedula, registro.siguienteNumero));
     }
   }
-  await deleteDoc(registroDoc(cedula, registro.fecha));
+  batch.delete(registroDoc(cedula, registro.fecha));
+  await batch.commit();
 }
 
 export async function actualizarCaja(cedula: string, numero: string, cambios: Partial<Caja>) {
@@ -136,4 +156,9 @@ export async function actualizarCaja(cedula: string, numero: string, cambios: Pa
 
 export async function eliminarCaja(cedula: string, numero: string) {
   await deleteDoc(cajaDoc(cedula, numero));
+}
+
+export function mensajeError(e: unknown): string {
+  if (e instanceof CajaDuplicadaError) return e.message;
+  return "No se pudo guardar. Revisa tu conexión e intenta de nuevo.";
 }
