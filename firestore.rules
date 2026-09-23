@@ -1,23 +1,88 @@
 rules_version = '2';
 
 // No hay contraseña por diseño -entramos con la cédula, sin más- así que la
-// única cerca real que pongo aquí es exigir una sesión anónima de Firebase
-// (la app la abre sola antes de dejar entrar a nadie). Eso saca del medio a
-// cualquiera que le pegue directo a Firestore sin pasar por la app; entre
-// compañeros que ya conocen su propia cédula, confío en que cada quien
-// entra a lo suyo. Si esto llegara a manejar datos más sensibles, aquí es
-// donde habría que subirle el nivel a un login de verdad.
+// primera cerca es exigir una sesión anónima de Firebase (la app la abre
+// sola antes de dejar entrar a nadie). Eso saca del medio a cualquiera que
+// le pegue directo a Firestore sin pasar por la app; entre compañeros que ya
+// conocen su propia cédula, confío en que cada quien entra a lo suyo.
+//
+// Encima de eso:
+// - Nadie puede LISTAR la colección de usuarios: para abrir un perfil hay que
+//   conocer la cédula exacta. Así las cédulas y nombres del equipo no quedan
+//   a la vista de cualquiera que abra la consola del navegador.
+// - Cada documento se valida campo por campo, para que un error de la app o
+//   una escritura a mano no deje carpetas en NaN o fechas mal formadas.
+//
+// Si esto llegara a manejar datos más sensibles, aquí es donde habría que
+// subirle el nivel a un login de verdad.
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    function autenticado() {
+      return request.auth != null;
+    }
+
+    function esFecha(v) {
+      return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function esEnteroPositivo(v) {
+      return v is int && v > 0;
+    }
+
+    function textoCorto(v, max) {
+      return v is string && v.size() > 0 && v.size() <= max;
+    }
+
+    function usuarioValido(cedula) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['cedula', 'nombre', 'rol', 'creadoEn', 'actualizadoEn'])
+        && d.cedula == cedula
+        && textoCorto(d.nombre, 120)
+        && textoCorto(d.rol, 120)
+        && d.creadoEn is string;
+    }
+
+    function cajaValida(cedula, numero) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['numero', 'carpetas', 'fechaInicio', 'fechaFin', 'estado',
+                               'monitorCedula', 'anioDocumentos', 'clasificacion'])
+        && d.numero == numero
+        && esEnteroPositivo(d.carpetas)
+        && esFecha(d.fechaInicio)
+        && (d.fechaFin == null || (esFecha(d.fechaFin) && d.fechaFin >= d.fechaInicio))
+        && d.estado in ['en_progreso', 'terminada']
+        && (d.estado == 'terminada') == (d.fechaFin != null)
+        && d.monitorCedula == cedula
+        && (d.anioDocumentos == null || (d.anioDocumentos is int && d.anioDocumentos >= 1900))
+        && (d.clasificacion == null || d.clasificacion in ['ACTIVA', 'INACTIVA']);
+    }
+
+    function registroValido(fecha) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['fecha', 'cajaNumero', 'carpetas', 'estadoDia',
+                               'siguienteNumero', 'siguienteCarpetas'])
+        && d.fecha == fecha
+        && esFecha(d.fecha)
+        && textoCorto(d.cajaNumero, 20)
+        && esEnteroPositivo(d.carpetas)
+        && d.estadoDia in ['inicio', 'misma', 'terminada']
+        && (!('siguienteNumero' in d) || textoCorto(d.siguienteNumero, 20))
+        && (!('siguienteCarpetas' in d) || esEnteroPositivo(d.siguienteCarpetas));
+    }
+
     match /usuarios/{cedula} {
-      allow read, write: if request.auth != null;
+      allow get: if autenticado();
+      allow create, update: if autenticado() && usuarioValido(cedula);
 
       match /cajas/{numero} {
-        allow read, write: if request.auth != null;
+        allow read, delete: if autenticado();
+        allow create, update: if autenticado() && cajaValida(cedula, numero);
       }
 
       match /registros/{fecha} {
-        allow read, write: if request.auth != null;
+        allow read, delete: if autenticado();
+        allow create, update: if autenticado() && registroValido(fecha);
       }
     }
   }
