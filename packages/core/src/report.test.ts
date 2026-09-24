@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Caja } from "./types";
-import { agruparPorSemana, resumenSemana, totalesHistoricos } from "./report";
+import { agruparPorSemana, ordenarRecientes, resumenSemana, totalesHistoricos } from "./report";
 
 function caja(numero: string, carpetas: number, fechaInicio: string, fechaFin: string | null): Caja {
   return {
@@ -58,5 +58,26 @@ describe("totalesHistoricos", () => {
       caja("2", 99, "2026-09-23", null),
     ]);
     expect(t).toEqual({ totalCarpetas: 10, totalCajas: 1 });
+  });
+});
+
+describe("ordenarRecientes", () => {
+  it("pone la caja en curso arriba y luego de la mas reciente a la mas vieja", () => {
+    const orden = ordenarRecientes([
+      caja("3", 27, "2026-08-19", "2026-08-20"),
+      caja("12", 28, "2026-09-15", null),
+      caja("5", 30, "2026-08-19", "2026-08-25"),
+      caja("4", 27, "2026-08-19", "2026-08-21"),
+      caja("10", 27, "2026-09-08", "2026-09-11"),
+    ]).map((c) => c.numero);
+    expect(orden).toEqual(["12", "10", "5", "4", "3"]);
+  });
+
+  it("desempata por numero de caja como numero, no como texto", () => {
+    const orden = ordenarRecientes([
+      caja("9", 31, "2026-09-04", "2026-09-08"),
+      caja("10", 27, "2026-09-04", "2026-09-08"),
+    ]).map((c) => c.numero);
+    expect(orden).toEqual(["10", "9"]);
   });
 });

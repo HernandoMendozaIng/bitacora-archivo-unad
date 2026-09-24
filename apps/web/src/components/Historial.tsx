@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Caja } from "@bitacora/core";
-import { formatoCorto } from "@bitacora/core";
+import { formatoCorto, ordenarRecientes } from "@bitacora/core";
 import { actualizarCaja, eliminarCaja, mensajeError } from "../lib/repo";
 
 interface Props {
@@ -11,7 +11,7 @@ interface Props {
 export function Historial({ cedula, cajas }: Props) {
   const [editando, setEditando] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const ordenadas = [...cajas].sort((a, b) => b.fechaInicio.localeCompare(a.fechaInicio));
+  const ordenadas = ordenarRecientes(cajas);
 
   if (!ordenadas.length) {
     return <div className="table-wrap"><div className="hint" style={{ padding: 28, textAlign: "center" }}>Aún no hay cajas registradas.</div></div>;
