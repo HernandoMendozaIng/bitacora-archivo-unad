@@ -58,32 +58,30 @@ export function CajaForm({ valoresIniciales, numeroOpcional, textoBoton, onEnvia
   }
 
   return (
-    <form className="field-row" style={{ flexDirection: "column" }} onSubmit={enviar}>
-      <div className="field-row">
+    <form className="form" onSubmit={enviar}>
+      <div className="form-grid">
         <div className="field">
-          <label>Número de caja{numeroOpcional ? " (opcional)" : ""}</label>
-          <input value={numero} onChange={(e) => setNumero(e.target.value)} type="number" min={1} />
+          <label htmlFor="cf-numero">Número de caja{numeroOpcional ? " (opcional)" : ""}</label>
+          <input id="cf-numero" value={numero} onChange={(e) => setNumero(e.target.value)} type="number" min={1} inputMode="numeric" />
         </div>
         <div className="field">
-          <label>Carpetas</label>
-          <input value={carpetas} onChange={(e) => setCarpetas(e.target.value)} type="number" min={1} />
-        </div>
-      </div>
-      <div className="field-row">
-        <div className="field">
-          <label>Año de los documentos</label>
-          <input value={anio} onChange={(e) => setAnio(e.target.value)} type="number" min={1900} />
+          <label htmlFor="cf-carpetas">Carpetas</label>
+          <input id="cf-carpetas" value={carpetas} onChange={(e) => setCarpetas(e.target.value)} type="number" min={1} inputMode="numeric" />
         </div>
         <div className="field">
-          <label>Clasificación</label>
-          <select value={clasificacion} onChange={(e) => setClasificacion(e.target.value)}>
+          <label htmlFor="cf-anio">Año de los documentos</label>
+          <input id="cf-anio" value={anio} onChange={(e) => setAnio(e.target.value)} type="number" min={1900} inputMode="numeric" />
+        </div>
+        <div className="field">
+          <label htmlFor="cf-clasif">Clasificación</label>
+          <select id="cf-clasif" value={clasificacion} onChange={(e) => setClasificacion(e.target.value)}>
             <option value="ACTIVA">Activa</option>
             <option value="INACTIVA">Inactiva</option>
           </select>
         </div>
       </div>
-      {error && <div className="hint" style={{ color: "var(--danger)" }}>{error}</div>}
-      <div className="field-row">
+      {error && <div className="error-msg">{error}</div>}
+      <div className="acciones">
         <button className="btn-primary" type="submit" disabled={enviando}>
           {enviando ? "Guardando…" : textoBoton}
         </button>

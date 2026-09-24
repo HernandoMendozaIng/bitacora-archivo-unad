@@ -1,5 +1,5 @@
 import type { Caja } from "@bitacora/core";
-import { totalesHistoricos } from "@bitacora/core";
+import { formatoCorto, totalesHistoricos } from "@bitacora/core";
 
 interface Props {
   cajas: Caja[];
@@ -11,16 +11,19 @@ export function StatTiles({ cajas, cajaActiva }: Props) {
   return (
     <div className="stats">
       <div className="stat">
-        <div className="label">Carpetas completadas</div>
+        <div className="label">Carpetas culminadas</div>
         <div className="value num">{totalCarpetas}</div>
       </div>
       <div className="stat">
-        <div className="label">Cajas completadas</div>
+        <div className="label">Cajas culminadas</div>
         <div className="value num">{totalCajas}</div>
       </div>
       <div className="stat">
-        <div className="label">Caja actual</div>
-        <div className="value num">{cajaActiva ? `Caja ${cajaActiva.numero}` : "Ninguna"}</div>
+        <div className="label">Caja en curso</div>
+        <div className="value num">{cajaActiva ? cajaActiva.numero : "—"}</div>
+        <div className="sub">
+          {cajaActiva ? `${cajaActiva.carpetas} carpetas · desde ${formatoCorto(cajaActiva.fechaInicio)}` : "Ninguna abierta"}
+        </div>
       </div>
     </div>
   );

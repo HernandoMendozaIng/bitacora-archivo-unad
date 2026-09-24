@@ -43,43 +43,51 @@ export function Login({ onIngreso }: Props) {
   }
 
   return (
-    <div className="login-card">
-      <div>
-        <div className="eyebrow">Registro documental</div>
-        <h1>Bitácora de Archivo</h1>
-      </div>
-      <form className="field-row" style={{ flexDirection: "column" }} onSubmit={continuar}>
-        <div className="field">
-          <label htmlFor="cedula">Número de cédula</label>
-          <input
-            id="cedula"
-            value={cedula}
-            onChange={(e) => {
-              setCedula(e.target.value);
-              setPidiendoNombre(false);
-            }}
-            inputMode="numeric"
-            autoFocus
-            required
-          />
+    <main className="login">
+      <div className="login-card">
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div className="eyebrow">Registro documental · UNAD</div>
+          <h1>Bitácora de Archivo</h1>
+          <p className="hint" style={{ margin: 0 }}>
+            Entra con tu número de cédula. Si es tu primera vez, te pediremos tu nombre.
+          </p>
         </div>
-        {pidiendoNombre && (
+        <form className="form" onSubmit={continuar}>
           <div className="field">
-            <label htmlFor="nombre">No encontré esa cédula — ¿cómo te llamas?</label>
+            <label htmlFor="cedula">Número de cédula</label>
             <input
-              id="nombre"
-              value={nombre}
-              onChange={(e) => setNombre(e.target.value)}
-              placeholder="Nombre completo"
+              id="cedula"
+              value={cedula}
+              onChange={(e) => {
+                setCedula(e.target.value);
+                setPidiendoNombre(false);
+              }}
+              inputMode="numeric"
+              autoComplete="username"
+              autoFocus
               required
             />
           </div>
-        )}
-        {error && <div className="hint" style={{ color: "var(--danger)" }}>{error}</div>}
-        <button className="btn-primary" type="submit" disabled={cargando}>
-          {pidiendoNombre ? "Crear perfil y entrar" : "Entrar"}
-        </button>
-      </form>
-    </div>
+          {pidiendoNombre && (
+            <div className="field">
+              <label htmlFor="nombre">No encontré esa cédula. ¿Cómo te llamas?</label>
+              <input
+                id="nombre"
+                value={nombre}
+                onChange={(e) => setNombre(e.target.value)}
+                placeholder="Nombre completo"
+                autoComplete="name"
+                autoFocus
+                required
+              />
+            </div>
+          )}
+          {error && <div className="error-msg">{error}</div>}
+          <button className="btn-primary" type="submit" disabled={cargando}>
+            {cargando ? "Entrando…" : pidiendoNombre ? "Crear perfil y entrar" : "Entrar"}
+          </button>
+        </form>
+      </div>
+    </main>
   );
 }

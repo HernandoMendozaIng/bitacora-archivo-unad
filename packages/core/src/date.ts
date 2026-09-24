@@ -55,3 +55,18 @@ export function claveLunes(fecha: string): string {
 export function esSabado(fecha: string): boolean {
   return aFechaLocal(fecha).getDay() === 6;
 }
+
+// "1 al 5 de septiembre de 2026", o "31 de agosto al 5 de septiembre de 2026"
+// cuando la semana parte el mes. Es como se escribe un rango en un informe
+// formal, en vez de las fechas cortas que uso en las tablas.
+export function rangoLargo(desde: string, hasta: string): string {
+  const a = aFechaLocal(desde);
+  const b = aFechaLocal(hasta);
+  const mes = (d: Date) => d.toLocaleDateString("es-CO", { month: "long" });
+  const hastaTxt = `${b.getDate()} de ${mes(b)} de ${b.getFullYear()}`;
+  if (a.getFullYear() !== b.getFullYear()) {
+    return `${a.getDate()} de ${mes(a)} de ${a.getFullYear()} al ${hastaTxt}`;
+  }
+  if (a.getMonth() !== b.getMonth()) return `${a.getDate()} de ${mes(a)} al ${hastaTxt}`;
+  return `${a.getDate()} al ${hastaTxt}`;
+}

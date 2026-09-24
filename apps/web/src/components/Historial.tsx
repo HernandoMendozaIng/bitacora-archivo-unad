@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Caja } from "@bitacora/core";
 import { formatoCorto, ordenarRecientes } from "@bitacora/core";
 import { actualizarCaja, eliminarCaja, mensajeError } from "../lib/repo";
+import { EstadoPill } from "./EstadoPill";
 
 interface Props {
   cedula: string;
@@ -9,76 +10,59 @@ interface Props {
 }
 
 export function Historial({ cedula, cajas }: Props) {
-  const [editando, setEditando] = useState<string | null>(null);
-  const [error, setError] = useState("");
+  const [editando, setEditando] = useState<Caja | null>(null);
   const ordenadas = ordenarRecientes(cajas);
 
-  if (!ordenadas.length) {
-    return <div className="table-wrap"><div className="hint" style={{ padding: 28, textAlign: "center" }}>Aún no hay cajas registradas.</div></div>;
-  }
-
   return (
-    <div className="table-wrap">
-      {error && <div className="hint" style={{ color: "var(--danger)", padding: "12px 16px" }}>{error}</div>}
-      <table>
-        <thead>
-          <tr>
-            <th>Caja</th>
-            <th className="right">Carpetas</th>
-            <th>Inicio</th>
-            <th>Fin</th>
-            <th>Estado</th>
-            <th>Año doc.</th>
-            <th>Clasificación</th>
-            <th className="right">Acciones</th>
-          </tr>
-        </thead>
-        <tbody>
-          {ordenadas.map((caja) =>
-            editando === caja.numero ? (
-              <FilaEdicion
-                key={caja.numero}
-                cedula={cedula}
-                caja={caja}
-                otraEnCurso={cajas.find((c) => c.estado === "en_progreso" && c.numero !== caja.numero) ?? null}
-                onListo={() => setEditando(null)}
-              />
-            ) : (
+    <div className="card tabla-card">
+      <div className="card-head">
+        <h2>Historial de cajas</h2>
+        <span className="hint">{cajas.length} {cajas.length === 1 ? "caja" : "cajas"} · la más reciente arriba</span>
+      </div>
+      {!ordenadas.length ? (
+        <div className="vacio">Aún no hay cajas registradas.</div>
+      ) : (
+        <table className="tabla-historial">
+          <thead>
+            <tr>
+              <th>Caja</th>
+              <th className="right">Carpetas</th>
+              <th>Inicio</th>
+              <th>Fin</th>
+              <th>Estado</th>
+              <th className="right">Año doc.</th>
+              <th>Clasificación</th>
+              <th><span className="sr-only">Acciones</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {ordenadas.map((caja) => (
               <tr key={caja.numero}>
-                <td className="num">{caja.numero}</td>
-                <td className="right num">{caja.carpetas}</td>
-                <td className="num">{formatoCorto(caja.fechaInicio)}</td>
-                <td className="num">{caja.fechaFin ? formatoCorto(caja.fechaFin) : "—"}</td>
-                <td>
-                  {caja.estado === "terminada" ? (
-                    <span className="pill done"><span className="pill-dot" />terminada</span>
-                  ) : (
-                    <span className="pill progress"><span className="pill-dot" />en curso</span>
-                  )}
-                </td>
-                <td className="num">{caja.anioDocumentos ?? "—"}</td>
-                <td>{caja.clasificacion ?? "—"}</td>
-                <td className="right">
-                  <div className="row-actions">
-                    <button className="icon-btn" onClick={() => setEditando(caja.numero)}>Editar</button>
-                    <button
-                      className="icon-btn"
-                      onClick={() => {
-                        if (confirm(`¿Eliminar la caja ${caja.numero}? Esta acción no se puede deshacer.`)) {
-                          setError("");
-                          eliminarCaja(cedula, caja.numero).catch((e) => setError(mensajeError(e)));
-                        }
-                      }}
-                    >
-                      Eliminar
-                    </button>
-                  </div>
+                <td data-label="Caja" className="caja-num num">{caja.numero}</td>
+                <td data-label="Carpetas" className="right num">{caja.carpetas}</td>
+                <td data-label="Inicio" className="num">{formatoCorto(caja.fechaInicio)}</td>
+                <td data-label="Fin" className="num">{caja.fechaFin ? formatoCorto(caja.fechaFin) : "—"}</td>
+                <td data-label="Estado" className="estado-celda"><span><EstadoPill estado={caja.estado} /></span></td>
+                <td data-label="Año doc." className="right num">{caja.anioDocumentos ?? "—"}</td>
+                <td data-label="Clasificación">{caja.clasificacion === "ACTIVA" ? "Activa" : caja.clasificacion ? "Inactiva" : "—"}</td>
+                <td className="right acciones-celda">
+                  <button className="btn-secondary btn-sm" onClick={() => setEditando(caja)}>
+                    Editar
+                  </button>
                 </td>
               </tr>
-            ),
-          )}
-        </tbody>
-      </table>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {editando && (
+        <EditarCaja
+          cedula={cedula}
+          caja={editando}
+          otraEnCurso={cajas.find((c) => c.estado === "en_progreso" && c.numero !== editando.numero) ?? null}
+          onCerrar={() => setEditando(null)}
+        />
+      )}
     </div>
   );
 }
@@ -87,19 +71,28 @@ interface PropsEdicion {
   cedula: string;
   caja: Caja;
   otraEnCurso: Caja | null;
-  onListo: () => void;
+  onCerrar: () => void;
 }
 
-function FilaEdicion({ cedula, caja, otraEnCurso, onListo }: PropsEdicion) {
+// Editar en una ventana aparte en vez de dentro de la fila: la fila con
+// siete campos abiertos obligaba a deslizar de lado para llegar a Guardar.
+function EditarCaja({ cedula, caja, otraEnCurso, onCerrar }: PropsEdicion) {
+  const dialogoRef = useRef<HTMLDialogElement>(null);
   const [carpetas, setCarpetas] = useState(caja.carpetas.toString());
   const [inicio, setInicio] = useState(caja.fechaInicio);
   const [fin, setFin] = useState(caja.fechaFin ?? "");
   const [anio, setAnio] = useState(caja.anioDocumentos?.toString() ?? "");
   const [clasificacion, setClasificacion] = useState(caja.clasificacion ?? "INACTIVA");
   const [guardando, setGuardando] = useState(false);
+  const [confirmarBorrado, setConfirmarBorrado] = useState(false);
   const [error, setError] = useState("");
 
-  async function guardar() {
+  useEffect(() => {
+    dialogoRef.current?.showModal();
+  }, []);
+
+  async function guardar(e: React.FormEvent) {
+    e.preventDefault();
     setError("");
     const carpetasNum = Number(carpetas);
     const anioNum = anio ? Number(anio) : null;
@@ -126,35 +119,91 @@ function FilaEdicion({ cedula, caja, otraEnCurso, onListo }: PropsEdicion) {
         anioDocumentos: anioNum,
         clasificacion,
       });
-      onListo();
-    } catch (e) {
-      setError(mensajeError(e));
+      onCerrar();
+    } catch (err) {
+      setError(mensajeError(err));
     } finally {
       setGuardando(false);
     }
   }
 
+  // Borrar pide un segundo clic en el mismo boton en vez de un confirm()
+  // del navegador, que en celular se ve fuera de lugar.
+  async function borrar() {
+    if (!confirmarBorrado) return setConfirmarBorrado(true);
+    setGuardando(true);
+    try {
+      await eliminarCaja(cedula, caja.numero);
+      onCerrar();
+    } catch (err) {
+      setError(mensajeError(err));
+      setGuardando(false);
+    }
+  }
+
   return (
-    <tr>
-      <td className="num">{caja.numero}</td>
-      <td className="right"><input value={carpetas} onChange={(e) => setCarpetas(e.target.value)} type="number" style={{ width: 80 }} /></td>
-      <td><input value={inicio} onChange={(e) => setInicio(e.target.value)} type="date" /></td>
-      <td><input value={fin} onChange={(e) => setFin(e.target.value)} type="date" /></td>
-      <td>{caja.estado === "terminada" ? "terminada" : "en curso"}</td>
-      <td><input value={anio} onChange={(e) => setAnio(e.target.value)} type="number" style={{ width: 80 }} /></td>
-      <td>
-        <select value={clasificacion} onChange={(e) => setClasificacion(e.target.value)}>
-          <option value="ACTIVA">Activa</option>
-          <option value="INACTIVA">Inactiva</option>
-        </select>
-      </td>
-      <td className="right">
-        <div className="row-actions">
-          <button className="icon-btn" onClick={guardar} disabled={guardando}>Guardar</button>
-          <button className="icon-btn" onClick={onListo} disabled={guardando}>Cancelar</button>
+    <dialog
+      ref={dialogoRef}
+      className="modal"
+      onClose={onCerrar}
+      onClick={(e) => { if (e.target === dialogoRef.current) onCerrar(); }}
+      aria-labelledby="titulo-edicion"
+    >
+      <form onSubmit={guardar}>
+        <div className="modal-cuerpo">
+          <div>
+            <div className="eyebrow">Editar registro</div>
+            <h2 id="titulo-edicion">Caja {caja.numero}</h2>
+          </div>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="ed-carpetas">Carpetas</label>
+              <input id="ed-carpetas" value={carpetas} onChange={(e) => setCarpetas(e.target.value)} type="number" min={1} inputMode="numeric" />
+            </div>
+            <div className="field">
+              <label htmlFor="ed-anio">Año de los documentos</label>
+              <input id="ed-anio" value={anio} onChange={(e) => setAnio(e.target.value)} type="number" min={1900} inputMode="numeric" />
+            </div>
+            <div className="field">
+              <label htmlFor="ed-inicio">Fecha de inicio</label>
+              <input id="ed-inicio" value={inicio} onChange={(e) => setInicio(e.target.value)} type="date" />
+            </div>
+            <div className="field">
+              <label htmlFor="ed-fin">Fecha de fin</label>
+              <input id="ed-fin" value={fin} onChange={(e) => setFin(e.target.value)} type="date" />
+            </div>
+            <div className="field">
+              <label htmlFor="ed-clasif">Clasificación</label>
+              <select id="ed-clasif" value={clasificacion} onChange={(e) => setClasificacion(e.target.value)}>
+                <option value="ACTIVA">Activa</option>
+                <option value="INACTIVA">Inactiva</option>
+              </select>
+            </div>
+          </div>
+          <div className="hint">
+            {fin ? "Con fecha de fin, la caja queda como terminada." : "Sin fecha de fin, la caja queda en curso."}
+          </div>
+          {error && <div className="error-msg">{error}</div>}
         </div>
-        {error && <div className="hint" style={{ color: "var(--danger)", marginTop: 6, textAlign: "left" }}>{error}</div>}
-      </td>
-    </tr>
+        <div className="modal-pie">
+          <button
+            type="button"
+            className={`btn-danger${confirmarBorrado ? " confirmar" : ""}`}
+            onClick={borrar}
+            disabled={guardando}
+          >
+            {confirmarBorrado ? "Sí, eliminar caja" : "Eliminar"}
+          </button>
+          <div className="derecha">
+            <button type="button" className="btn-secondary" onClick={onCerrar} disabled={guardando}>
+              Cancelar
+            </button>
+            <button type="submit" className="btn-primary" disabled={guardando}>
+              {guardando ? "Guardando…" : "Guardar"}
+            </button>
+          </div>
+        </div>
+      </form>
+    </dialog>
   );
 }

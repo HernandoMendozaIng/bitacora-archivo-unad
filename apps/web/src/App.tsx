@@ -43,7 +43,7 @@ export default function App() {
     };
   }, [usuario]);
 
-  if (usuario === "cargando") return null;
+  if (usuario === "cargando") return <div className="cargando">Cargando…</div>;
   if (!usuario) return <Login onIngreso={setUsuario} />;
 
   // Ordeno primero para que, si por datos viejos quedaran dos cajas en curso,
@@ -52,37 +52,64 @@ export default function App() {
   const cajaActiva = recientes.find((c) => c.estado === "en_progreso") ?? null;
   const ultimaCaja = recientes[0] ?? null;
 
+  const pestañas: { id: Vista; texto: string }[] = [
+    { id: "hoy", texto: "Jornada de hoy" },
+    { id: "historial", texto: "Historial" },
+    { id: "informe", texto: "Informe semanal" },
+  ];
+
   return (
     <div className="wrap">
-      <header style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <div className="eyebrow">Registro documental · {usuario.rol}</div>
-        <h1>Bitácora de Archivo</h1>
-        <div className="hint">
-          {usuario.nombre} · cédula {usuario.cedula}{" "}
-          <button className="btn-text" onClick={() => { cerrarSesion(); setUsuario(null); }}>
-            cambiar de usuario
+      <header className="app-header">
+        <div className="titulo">
+          <div className="eyebrow">Registro documental · UNAD</div>
+          <h1>Bitácora de Archivo</h1>
+        </div>
+        <div className="usuario-chip">
+          <div className="avatar" aria-hidden>{iniciales(usuario.nombre)}</div>
+          <div className="datos">
+            <span className="nombre">{usuario.nombre}</span>
+            <span className="rol">{usuario.rol}</span>
+          </div>
+          <button className="btn-text btn-sm" onClick={() => { cerrarSesion(); setUsuario(null); }}>
+            Salir
           </button>
         </div>
-        {esSabado(hoyStr()) && (
-          <button className="btn-text" style={{ alignSelf: "flex-start" }} onClick={() => setVista("informe")}>
-            Hoy es sábado — genera el informe semanal →
-          </button>
-        )}
       </header>
+
+      {esSabado(hoyStr()) && vista !== "informe" && (
+        <div className="aviso">
+          <span>Hoy es sábado: es día de enviar el informe semanal al director.</span>
+          <button className="btn-primary btn-sm" onClick={() => setVista("informe")}>Generar informe</button>
+        </div>
+      )}
 
       <StatTiles cajas={cajas} cajaActiva={cajaActiva} />
 
-      <nav className="field-row">
-        <button className={vista === "hoy" ? "btn-primary" : "btn-secondary"} onClick={() => setVista("hoy")}>Jornada de hoy</button>
-        <button className={vista === "historial" ? "btn-primary" : "btn-secondary"} onClick={() => setVista("historial")}>Historial</button>
-        <button className={vista === "informe" ? "btn-primary" : "btn-secondary"} onClick={() => setVista("informe")}>Informe semanal</button>
+      <nav className="tabs" role="tablist" aria-label="Secciones">
+        {pestañas.map((p) => (
+          <button
+            key={p.id}
+            role="tab"
+            className="tab"
+            aria-selected={vista === p.id}
+            onClick={() => setVista(p.id)}
+          >
+            {p.texto}
+          </button>
+        ))}
       </nav>
 
       {vista === "hoy" && (
         <HoyPanel usuario={usuario} cajaActiva={cajaActiva} registroHoy={registroHoy} ultimaCaja={ultimaCaja} />
       )}
       {vista === "historial" && <Historial cedula={usuario.cedula} cajas={cajas} />}
-      {vista === "informe" && <InformeSemanal usuario={usuario} cajas={cajas} cajaActiva={cajaActiva} />}
+      {vista === "informe" && <InformeSemanal usuario={usuario} cajas={cajas} />}
     </div>
   );
+}
+
+function iniciales(nombre: string) {
+  const partes = nombre.trim().split(/\s+/);
+  return ((partes[0]?.[0] ?? "") + (partes[1]?.[0] ?? "")).toUpperCase();
 }
