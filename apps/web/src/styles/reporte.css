@@ -39,14 +39,14 @@
 }
 .reporte-monitor .campo { display: flex; flex-direction: column; gap: 1px; }
 .reporte-monitor .k { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #75839a; font-weight: 600; }
-.reporte-monitor .v { font-size: 15px; font-weight: 600; }
+.reporte-monitor .v { font-size: 15px; font-weight: 600; white-space: nowrap; }
 
 .reporte-seccion { margin-bottom: 24px; }
 .reporte-seccion h2 {
   font-size: 11.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase;
   color: #1d4f91; margin: 0 0 10px;
 }
-.reporte-parrafo { font-size: 14.5px; margin: 0; color: #22324a; text-align: justify; hyphens: auto; }
+.reporte-parrafo { font-size: 14.5px; margin: 0; color: #22324a; text-align: justify; hyphens: manual; }
 
 .reporte-tabla { width: 100%; border-collapse: collapse; }
 .reporte-tabla th {

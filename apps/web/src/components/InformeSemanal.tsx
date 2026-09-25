@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toPng } from "html-to-image";
 import type { Caja, Usuario } from "@bitacora/core";
 import {
@@ -41,6 +41,8 @@ export function InformeSemanal({ usuario, cajas }: Props) {
 
   const marcoRef = useRef<HTMLDivElement>(null);
   const escala = useEscalaHoja(marcoRef, Boolean(lunes));
+  const logo = useImagenIncrustada("/logo-unad.png");
+  const firma = useImagenIncrustada("/firma.png");
 
   if (!lunes) {
     return (
@@ -66,7 +68,14 @@ export function InformeSemanal({ usuario, cajas }: Props) {
       // Espero a que las fuentes esten listas para que el PNG no salga con
       // la tipografia de reserva del sistema en vez de la que diseñe.
       await document.fonts.ready;
-      const dataUrl = await toPng(hojaRef.current, { pixelRatio: 2, cacheBust: true });
+      const hoja = hojaRef.current;
+      await Promise.all([...hoja.querySelectorAll("img")].map((img) => img.decode().catch(() => {})));
+      const opciones = { pixelRatio: 2, backgroundColor: "#ffffff" };
+      // Safari (y todo navegador en iPhone) no alcanza a pintar las imagenes
+      // en la primera captura y el logo salia en blanco. Una captura de
+      // calentamiento que se descarta lo resuelve; en Chrome no hace falta.
+      if (esWebKit()) await toPng(hoja, opciones);
+      const dataUrl = await toPng(hoja, opciones);
       const enlace = document.createElement("a");
       enlace.download = `informe-semanal-${nombreArchivo(usuario.nombre)}-${resumen.lunes}.png`;
       enlace.href = dataUrl;
@@ -123,7 +132,7 @@ export function InformeSemanal({ usuario, cajas }: Props) {
         >
           <div className="reporte-hoja" ref={hojaRef}>
             <div className="reporte-encabezado">
-              <img className="reporte-logo" src="/logo-unad.png" alt="UNAD" />
+              <img className="reporte-logo" src={logo} alt="UNAD" />
               <div className="reporte-titulo">
                 <div className="etiqueta">Informe semanal de archivo</div>
                 <h1>Bitácora de Cajas</h1>
@@ -213,7 +222,7 @@ export function InformeSemanal({ usuario, cajas }: Props) {
 
             <div className="reporte-firma">
               <div className="bloque">
-                <img src="/firma.png" alt="" />
+                <img src={firma} alt="" />
                 <div className="linea">{usuario.nombre}</div>
                 <div className="cargo">{usuario.rol}</div>
               </div>
@@ -223,6 +232,36 @@ export function InformeSemanal({ usuario, cajas }: Props) {
       </div>
     </div>
   );
+}
+
+// Paso el logo y la firma a data URL antes de mostrarlos: asi la imagen ya
+// va dentro de la hoja cuando se captura, en vez de que la libreria tenga
+// que volver a pedirla (que es justo lo que falla en Safari).
+function useImagenIncrustada(ruta: string) {
+  const [src, setSrc] = useState(ruta);
+  useEffect(() => {
+    let vigente = true;
+    fetch(ruta)
+      .then((r) => r.blob())
+      .then(
+        (blob) =>
+          new Promise<string>((resolver, rechazar) => {
+            const lector = new FileReader();
+            lector.onload = () => resolver(lector.result as string);
+            lector.onerror = rechazar;
+            lector.readAsDataURL(blob);
+          }),
+      )
+      .then((dataUrl) => { if (vigente) setSrc(dataUrl); })
+      .catch(() => {});
+    return () => { vigente = false; };
+  }, [ruta]);
+  return src;
+}
+
+function esWebKit() {
+  const ua = navigator.userAgent;
+  return (/AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg/.test(ua)) || /iPhone|iPad/.test(ua);
 }
 
 function textoClasificacion(c: string | null) {
