@@ -375,7 +375,7 @@ dialog.modal::backdrop { background: rgba(10, 18, 30, 0.5); backdrop-filter: blu
 }
 .informe-barra .field { flex: 1 1 240px; }
 .informe-barra .navegacion { display: flex; gap: 8px; }
-.informe-barra .btn-primary { margin-left: auto; }
+.informe-barra .descargas { display: flex; gap: 8px; margin-left: auto; align-self: flex-end; }
 
 .informe-marco {
   background: var(--surface-2);
@@ -420,7 +420,8 @@ dialog.modal::backdrop { background: rgba(10, 18, 30, 0.5); backdrop-filter: blu
   .metas { grid-template-columns: 1fr 1fr; }
   .card { padding: 20px; }
   .form-grid { grid-template-columns: 1fr; }
-  .informe-barra .btn-primary { margin-left: 0; width: 100%; }
+  .informe-barra .descargas { margin-left: 0; width: 100%; }
+  .informe-barra .descargas button { flex: 1; }
   .informe-marco { padding: 10px; }
 }
 

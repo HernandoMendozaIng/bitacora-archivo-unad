@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { toPng } from "html-to-image";
+import { toJpeg, toPng } from "html-to-image";
 import type { Caja, MetasPorAnio, TipoPeriodo, Usuario } from "@bitacora/core";
 import {
   agruparPorPeriodo,
@@ -27,6 +27,8 @@ interface Props {
 
 const ANCHO_HOJA = 900;
 
+type Formato = "png" | "pdf";
+
 const TIPOS: { id: TipoPeriodo; texto: string }[] = [
   { id: "semanal", texto: "Semanal" },
   { id: "quincenal", texto: "Quincenal" },
@@ -45,7 +47,7 @@ export function Informe({ usuario, cajas, metas }: Props) {
   const periodos = periodosConTrabajo(tipo, cajas, hoy);
   const [elegido, setElegido] = useState<string | null>(null);
   const hojaRef = useRef<HTMLDivElement>(null);
-  const [descargando, setDescargando] = useState(false);
+  const [descargando, setDescargando] = useState<Formato | null>(null);
   const [error, setError] = useState("");
 
   // Por defecto, el periodo con trabajo mas reciente. Si el que estaba
@@ -83,30 +85,26 @@ export function Informe({ usuario, cajas, metas }: Props) {
   const avance = avancePorAnio(cajas, metas, aniosDelPeriodo, cierrePeriodo(tipo, desde));
   const parrafo = parrafoPeriodo(resumen, enProceso, esPeriodoActual, avance);
 
-  async function descargarPng() {
+  // La misma captura sirve para los dos formatos: el PNG es lo que mando
+  // por chat, y el PDF es esa imagen puesta en una hoja carta para
+  // imprimirla o adjuntarla a un correo.
+  async function descargar(formato: Formato) {
     if (!hojaRef.current) return;
-    setDescargando(true);
+    setDescargando(formato);
     setError("");
     try {
-      // Espero a que las fuentes esten listas para que el PNG no salga con
-      // la tipografia de reserva del sistema en vez de la que diseñe.
-      await document.fonts.ready;
-      const hoja = hojaRef.current;
-      await Promise.all([...hoja.querySelectorAll("img")].map((img) => img.decode().catch(() => {})));
-      const opciones = { pixelRatio: 2, backgroundColor: "#ffffff" };
-      // Safari (y todo navegador en iPhone) no alcanza a pintar las imagenes
-      // en la primera captura y el logo salia en blanco. Una captura de
-      // calentamiento que se descarta lo resuelve; en Chrome no hace falta.
-      if (esWebKit()) await toPng(hoja, opciones);
-      const dataUrl = await toPng(hoja, opciones);
-      const enlace = document.createElement("a");
-      enlace.download = `informe-${tipo}-${nombreArchivo(usuario.nombre)}-${resumen.desde}.png`;
-      enlace.href = dataUrl;
-      enlace.click();
+      const dataUrl = await capturarHoja(hojaRef.current, formato);
+      const base = `informe-${tipo}-${nombreArchivo(usuario.nombre)}-${resumen.desde}`;
+      if (formato === "png") {
+        guardarArchivo(dataUrl, `${base}.png`);
+      } else {
+        const pdf = await armarPdf(dataUrl);
+        guardarArchivo(URL.createObjectURL(pdf), `${base}.pdf`);
+      }
     } catch {
-      setError("No se pudo generar la imagen. Intenta de nuevo.");
+      setError(`No se pudo generar ${formato === "png" ? "la imagen" : "el PDF"}. Intenta de nuevo.`);
     } finally {
-      setDescargando(false);
+      setDescargando(null);
     }
   }
 
@@ -155,9 +153,14 @@ export function Informe({ usuario, cajas, metas }: Props) {
             Siguiente →
           </button>
         </div>
-        <button className="btn-primary" style={{ alignSelf: "flex-end" }} onClick={descargarPng} disabled={descargando}>
-          {descargando ? "Generando…" : "Descargar imagen"}
-        </button>
+        <div className="descargas">
+          <button className="btn-primary" onClick={() => descargar("png")} disabled={descargando !== null}>
+            {descargando === "png" ? "Generando…" : "Descargar imagen"}
+          </button>
+          <button className="btn-secondary" onClick={() => descargar("pdf")} disabled={descargando !== null}>
+            {descargando === "pdf" ? "Generando…" : "Descargar PDF"}
+          </button>
+        </div>
       </div>
       {error && <div className="error-msg">{error}</div>}
 
@@ -330,6 +333,48 @@ function useImagenIncrustada(ruta: string) {
     return () => { vigente = false; };
   }, [ruta]);
   return src;
+}
+
+// Para el PDF capturo en JPEG: con PNG el archivo pasaba de 13 MB, que no
+// sale por correo, y a esta resolucion la letra se ve igual de nitida.
+async function capturarHoja(hoja: HTMLElement, formato: Formato) {
+  // Espero a que las fuentes esten listas para que la captura no salga con
+  // la tipografia de reserva del sistema en vez de la que diseñe.
+  await document.fonts.ready;
+  await Promise.all([...hoja.querySelectorAll("img")].map((img) => img.decode().catch(() => {})));
+  const opciones = { pixelRatio: 2, backgroundColor: "#ffffff" };
+  // Safari (y todo navegador en iPhone) no alcanza a pintar las imagenes
+  // en la primera captura y el logo salia en blanco. Una captura de
+  // calentamiento que se descarta lo resuelve; en Chrome no hace falta.
+  const capturar = formato === "png" ? toPng : (h: HTMLElement) => toJpeg(h, { ...opciones, quality: 0.92 });
+  if (esWebKit()) await capturar(hoja, opciones);
+  return capturar(hoja, opciones);
+}
+
+// Hoja carta con 12 mm de margen. La imagen ocupa todo el ancho y, si un
+// informe largo (un mes con muchas cajas) no cabe de alto, la achico para
+// que quede en una sola pagina en vez de cortar la tabla a la mitad.
+// jsPDF pesa bastante, asi que solo se descarga cuando alguien pide un PDF.
+async function armarPdf(dataUrl: string): Promise<Blob> {
+  const { jsPDF } = await import("jspdf");
+  const pdf = new jsPDF({ unit: "mm", format: "letter", orientation: "portrait" });
+  const margen = 12;
+  const anchoUtil = pdf.internal.pageSize.getWidth() - margen * 2;
+  const altoUtil = pdf.internal.pageSize.getHeight() - margen * 2;
+  const { width, height } = pdf.getImageProperties(dataUrl);
+  const escala = Math.min(anchoUtil / width, altoUtil / height);
+  const ancho = width * escala;
+  const alto = height * escala;
+  pdf.addImage(dataUrl, "JPEG", margen + (anchoUtil - ancho) / 2, margen, ancho, alto);
+  return pdf.output("blob");
+}
+
+function guardarArchivo(href: string, nombre: string) {
+  const enlace = document.createElement("a");
+  enlace.download = nombre;
+  enlace.href = href;
+  enlace.click();
+  if (href.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(href), 60_000);
 }
 
 function esWebKit() {
