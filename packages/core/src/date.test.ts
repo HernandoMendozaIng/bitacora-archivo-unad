@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claveLunes, diasEntreInclusive, esSabado, rangoLargo, sumarDias } from "./date";
+import { claveLunes, diasEntreInclusive, esSabado, finDeMes, rangoLargo, sumarDias } from "./date";
 
 describe("claveLunes", () => {
   it("devuelve el mismo dia si ya es lunes", () => {
@@ -51,5 +51,13 @@ describe("rangoLargo", () => {
     expect(rangoLargo("2026-09-21", "2026-09-26")).toBe("21 al 26 de septiembre de 2026");
     expect(rangoLargo("2026-08-31", "2026-09-05")).toBe("31 de agosto al 5 de septiembre de 2026");
     expect(rangoLargo("2026-12-28", "2027-01-02")).toBe("28 de diciembre de 2026 al 2 de enero de 2027");
+  });
+});
+
+describe("finDeMes", () => {
+  it("respeta meses cortos y bisiestos", () => {
+    expect(finDeMes("2026-02-10")).toBe("2026-02-28");
+    expect(finDeMes("2028-02-01")).toBe("2028-02-29");
+    expect(finDeMes("2026-12-16")).toBe("2026-12-31");
   });
 });

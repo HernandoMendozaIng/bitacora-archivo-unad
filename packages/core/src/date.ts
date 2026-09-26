@@ -70,3 +70,16 @@ export function rangoLargo(desde: string, hasta: string): string {
   if (a.getMonth() !== b.getMonth()) return `${a.getDate()} de ${mes(a)} al ${hastaTxt}`;
   return `${a.getDate()} al ${hastaTxt}`;
 }
+
+// Ultimo dia del mes de la fecha dada ("2026-02-10" -> "2026-02-28").
+export function finDeMes(fecha: string): string {
+  const d = aFechaLocal(fecha);
+  const ultimo = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+  return `${ultimo.getFullYear()}-${pad(ultimo.getMonth() + 1)}-${pad(ultimo.getDate())}`;
+}
+
+// "septiembre de 2026"
+export function mesLargo(fecha: string): string {
+  const d = aFechaLocal(fecha);
+  return `${d.toLocaleDateString("es-CO", { month: "long" })} de ${d.getFullYear()}`;
+}

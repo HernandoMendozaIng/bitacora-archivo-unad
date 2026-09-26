@@ -37,10 +37,33 @@ export interface RegistroDiario {
   siguienteCarpetas?: number;
 }
 
-export interface SemanaResumen {
-  lunes: string;
-  sabado: string;
+// El informe sale por semana (lo de siempre, para el director) pero a
+// veces me piden el consolidado de la quincena o del mes.
+export type TipoPeriodo = "semanal" | "quincenal" | "mensual";
+
+export interface ResumenPeriodo {
+  tipo: TipoPeriodo;
+  desde: string;
+  hasta: string;
   cajas: Caja[];
   totalCarpetas: number;
   totalCajas: number;
+}
+
+// Cuantas cajas de cada vigencia (año de los documentos) me asignaron.
+// No siempre lo se desde el principio: mientras no lo anote, el año
+// aparece sin porcentaje en vez de con uno inventado.
+export interface MetaAnio {
+  anio: number;
+  cajas: number;
+}
+
+export type MetasPorAnio = Record<number, number>;
+
+export interface AvanceAnio {
+  anio: number;
+  asignadas: number | null;
+  culminadas: number;
+  enCurso: number;
+  porcentaje: number | null;
 }

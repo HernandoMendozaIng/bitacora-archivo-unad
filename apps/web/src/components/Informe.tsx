@@ -1,64 +1,87 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toPng } from "html-to-image";
-import type { Caja, Usuario } from "@bitacora/core";
+import type { Caja, MetasPorAnio, TipoPeriodo, Usuario } from "@bitacora/core";
 import {
-  agruparPorSemana,
+  agruparPorPeriodo,
+  avancePorAnio,
   cajasEnProceso,
-  claveLunes,
+  cierrePeriodo,
+  descripcionPeriodo,
+  finPeriodo,
   formatoCorto,
   hoyStr,
-  parrafoSemana,
-  rangoLargo,
-  resumenSemana,
-  semanasConTrabajo,
-  sumarDias,
+  inicioPeriodo,
+  mesLargo,
+  nombrePeriodo,
+  parrafoPeriodo,
+  periodosConTrabajo,
+  resumenPeriodo,
 } from "@bitacora/core";
 import "../styles/reporte.css";
 
 interface Props {
   usuario: Usuario;
   cajas: Caja[];
+  metas: MetasPorAnio;
 }
 
 const ANCHO_HOJA = 900;
 
+const TIPOS: { id: TipoPeriodo; texto: string }[] = [
+  { id: "semanal", texto: "Semanal" },
+  { id: "quincenal", texto: "Quincenal" },
+  { id: "mensual", texto: "Mensual" },
+];
+
 // El director no entra a la app: lo que recibe es esta hoja convertida en
 // PNG, asi que la armo como si fuera a imprimirse -ancho fijo, todo visible
 // sin scroll, con el logo de la UNAD arriba para que se vea institucional.
-export function InformeSemanal({ usuario, cajas }: Props) {
+// Lo normal es el semanal, pero la misma hoja sale por quincena o por mes
+// cuando me piden el consolidado.
+export function Informe({ usuario, cajas, metas }: Props) {
   const hoy = hoyStr();
-  const lunesActual = claveLunes(hoy);
-  const semanas = semanasConTrabajo(cajas, hoy);
+  const [tipo, setTipo] = useState<TipoPeriodo>("semanal");
+  const actual = inicioPeriodo(tipo, hoy);
+  const periodos = periodosConTrabajo(tipo, cajas, hoy);
   const [elegido, setElegido] = useState<string | null>(null);
   const hojaRef = useRef<HTMLDivElement>(null);
   const [descargando, setDescargando] = useState(false);
   const [error, setError] = useState("");
 
-  // Por defecto, la semana con trabajo mas reciente. Si la que estaba
-  // elegida deja de tener trabajo (p. ej. borre una caja), vuelvo a esa.
-  const lunes = elegido && semanas.includes(elegido) ? elegido : semanas[0];
-  const indice = lunes ? semanas.indexOf(lunes) : -1;
+  // Por defecto, el periodo con trabajo mas reciente. Si el que estaba
+  // elegido deja de tener trabajo (p. ej. borre una caja) o cambio de
+  // semanal a mensual, vuelvo a ese.
+  const desde = elegido && periodos.includes(elegido) ? elegido : periodos[0];
+  const indice = desde ? periodos.indexOf(desde) : -1;
 
   const marcoRef = useRef<HTMLDivElement>(null);
-  const escala = useEscalaHoja(marcoRef, Boolean(lunes));
+  const escala = useEscalaHoja(marcoRef, Boolean(desde));
   const logo = useImagenIncrustada("/logo-unad.png");
   const firma = useImagenIncrustada("/firma.png");
 
-  if (!lunes) {
+  if (!desde) {
     return (
       <div className="card vacio">
-        Aún no hay semanas con trabajo registrado. El informe aparece apenas inicies tu primera caja.
+        Aún no hay trabajo registrado. El informe aparece apenas inicies tu primera caja.
       </div>
     );
   }
 
-  const terminadas = [...(agruparPorSemana(cajas).get(lunes) ?? [])].sort((a, b) =>
+  const terminadas = [...(agruparPorPeriodo(tipo, cajas).get(desde) ?? [])].sort((a, b) =>
     (a.fechaFin ?? "").localeCompare(b.fechaFin ?? "") || Number(a.numero) - Number(b.numero),
   );
-  const resumen = resumenSemana(lunes, terminadas);
-  const enProceso = cajasEnProceso(lunes, cajas);
-  const esSemanaActual = lunes === lunesActual;
-  const parrafo = parrafoSemana(resumen, enProceso, esSemanaActual);
+  const resumen = resumenPeriodo(tipo, desde, terminadas);
+  const enProceso = cajasEnProceso(tipo, desde, cajas);
+  const esPeriodoActual = desde === actual;
+  const nombre = nombrePeriodo(tipo);
+
+  // El avance solo de las vigencias que se tocaron en este periodo, y con
+  // lo que estaba culminado a su cierre -no con lo de hoy.
+  const aniosDelPeriodo = [
+    ...new Set([...terminadas, ...enProceso].map((c) => c.anioDocumentos).filter((a): a is number => a !== null)),
+  ].sort((a, b) => a - b);
+  const avance = avancePorAnio(cajas, metas, aniosDelPeriodo, cierrePeriodo(tipo, desde));
+  const parrafo = parrafoPeriodo(resumen, enProceso, esPeriodoActual, avance);
 
   async function descargarPng() {
     if (!hojaRef.current) return;
@@ -77,7 +100,7 @@ export function InformeSemanal({ usuario, cajas }: Props) {
       if (esWebKit()) await toPng(hoja, opciones);
       const dataUrl = await toPng(hoja, opciones);
       const enlace = document.createElement("a");
-      enlace.download = `informe-semanal-${nombreArchivo(usuario.nombre)}-${resumen.lunes}.png`;
+      enlace.download = `informe-${tipo}-${nombreArchivo(usuario.nombre)}-${resumen.desde}.png`;
       enlace.href = dataUrl;
       enlace.click();
     } catch {
@@ -89,14 +112,27 @@ export function InformeSemanal({ usuario, cajas }: Props) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className="tabs tipo-informe" role="radiogroup" aria-label="Tipo de informe">
+        {TIPOS.map((t) => (
+          <button
+            key={t.id}
+            role="radio"
+            className="tab"
+            aria-checked={tipo === t.id}
+            onClick={() => { setTipo(t.id); setElegido(null); }}
+          >
+            {t.texto}
+          </button>
+        ))}
+      </div>
       <div className="informe-barra">
         <div className="field">
-          <label htmlFor="semana">Semana</label>
-          <select id="semana" value={lunes} onChange={(e) => setElegido(e.target.value)}>
-            {semanas.map((s) => (
-              <option key={s} value={s}>
-                {formatoCorto(s)} – {formatoCorto(sumarDias(s, 5))}
-                {s === lunesActual ? " (en curso)" : ""}
+          <label htmlFor="periodo">{mayuscula(nombre)}</label>
+          <select id="periodo" value={desde} onChange={(e) => setElegido(e.target.value)}>
+            {periodos.map((p) => (
+              <option key={p} value={p}>
+                {etiquetaPeriodo(tipo, p)}
+                {p === actual ? " (en curso)" : ""}
               </option>
             ))}
           </select>
@@ -104,17 +140,17 @@ export function InformeSemanal({ usuario, cajas }: Props) {
         <div className="navegacion" style={{ alignSelf: "flex-end" }}>
           <button
             className="btn-secondary"
-            disabled={indice >= semanas.length - 1}
-            onClick={() => setElegido(semanas[indice + 1])}
-            aria-label="Semana anterior con trabajo"
+            disabled={indice >= periodos.length - 1}
+            onClick={() => setElegido(periodos[indice + 1])}
+            aria-label={`${mayuscula(nombre)} anterior con trabajo`}
           >
             ← Anterior
           </button>
           <button
             className="btn-secondary"
             disabled={indice <= 0}
-            onClick={() => setElegido(semanas[indice - 1])}
-            aria-label="Semana siguiente con trabajo"
+            onClick={() => setElegido(periodos[indice - 1])}
+            aria-label={`${mayuscula(nombre)} siguiente con trabajo`}
           >
             Siguiente →
           </button>
@@ -134,11 +170,11 @@ export function InformeSemanal({ usuario, cajas }: Props) {
             <div className="reporte-encabezado">
               <img className="reporte-logo" src={logo} alt="UNAD" />
               <div className="reporte-titulo">
-                <div className="etiqueta">Informe semanal de archivo</div>
+                <div className="etiqueta">Informe {tipo} de archivo</div>
                 <h1>Bitácora de Cajas</h1>
                 <div className="rango">
-                  Semana del {rangoLargo(resumen.lunes, resumen.sabado)}
-                  {esSemanaActual && " · en curso"}
+                  {mayuscula(descripcionPeriodo(tipo, desde, false))}
+                  {esPeriodoActual && " · en curso"}
                 </div>
               </div>
             </div>
@@ -197,9 +233,46 @@ export function InformeSemanal({ usuario, cajas }: Props) {
                   </tbody>
                 </table>
               ) : (
-                <div className="reporte-vacio">Sin cajas registradas en esta semana.</div>
+                <div className="reporte-vacio">Sin cajas registradas en {tipo === "mensual" ? "este mes" : `esta ${nombre}`}.</div>
               )}
             </div>
+
+            {avance.length > 0 && (
+              <div className="reporte-seccion">
+                <h2>Avance por vigencia</h2>
+                <table className="reporte-tabla">
+                  <thead>
+                    <tr>
+                      <th>Vigencia</th>
+                      <th className="der">Cajas asignadas</th>
+                      <th className="der">Culminadas en {tipo === "mensual" ? "el" : "la"} {nombre}</th>
+                      <th className="der">Culminadas a la fecha</th>
+                      <th>Avance</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {avance.map((a) => (
+                      <tr key={a.anio}>
+                        <td>{a.anio}</td>
+                        <td className="der">{a.asignadas ?? "—"}</td>
+                        <td className="der">{terminadas.filter((c) => c.anioDocumentos === a.anio).length}</td>
+                        <td className="der">{a.culminadas}</td>
+                        {a.porcentaje !== null ? (
+                          <td>
+                            <span className="barra-mini">
+                              <span style={{ width: `${Math.min(100, a.porcentaje)}%` }} />
+                            </span>
+                            {a.porcentaje} %
+                          </td>
+                        ) : (
+                          <td className="sin-meta">Total asignado sin definir</td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
             <div className="reporte-totales">
               <div className="t principal">
@@ -262,6 +335,17 @@ function useImagenIncrustada(ruta: string) {
 function esWebKit() {
   const ua = navigator.userAgent;
   return (/AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg/.test(ua)) || /iPhone|iPad/.test(ua);
+}
+
+function mayuscula(texto: string) {
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+
+// Lo que se lee en el selector: corto para semanas y quincenas, el nombre
+// del mes para el mensual.
+function etiquetaPeriodo(tipo: TipoPeriodo, desde: string) {
+  if (tipo === "mensual") return mayuscula(mesLargo(desde));
+  return `${formatoCorto(desde)} – ${formatoCorto(finPeriodo(tipo, desde))}`;
 }
 
 function textoClasificacion(c: string | null) {

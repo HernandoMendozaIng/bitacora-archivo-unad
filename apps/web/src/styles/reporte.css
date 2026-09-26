@@ -59,6 +59,12 @@
   font-variant-numeric: tabular-nums;
 }
 .reporte-tabla .der { text-align: right; }
+.reporte-tabla td.sin-meta { color: #8a5b00; font-style: italic; }
+.reporte-tabla .barra-mini {
+  display: inline-block; width: 90px; height: 7px; margin-right: 10px; vertical-align: middle;
+  background: #e3e9f1; border-radius: 999px; overflow: hidden;
+}
+.reporte-tabla .barra-mini span { display: block; height: 100%; background: #1d4f91; }
 .reporte-tabla tr.en-proceso td { color: #75839a; background: #fafbfd; }
 .reporte-vacio { font-size: 13.5px; color: #75839a; padding: 12px; background: #f7f9fc; }
 

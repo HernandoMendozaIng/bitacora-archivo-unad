@@ -1,20 +1,22 @@
 import { useEffect, useState } from "react";
-import type { Caja, RegistroDiario, Usuario } from "@bitacora/core";
+import type { Caja, MetasPorAnio, RegistroDiario, Usuario } from "@bitacora/core";
 import { esSabado, hoyStr } from "@bitacora/core";
 import { Login } from "./components/Login";
 import { StatTiles } from "./components/StatTiles";
+import { AvanceAnios } from "./components/AvanceAnios";
 import { HoyPanel } from "./components/HoyPanel";
 import { Historial } from "./components/Historial";
-import { InformeSemanal } from "./components/InformeSemanal";
+import { Informe } from "./components/Informe";
 import { cedulaGuardada, cerrarSesion, buscarUsuario } from "./lib/sesion";
 import { entrarAnonimo } from "./firebase";
-import { escucharCajas, escucharRegistroHoy } from "./lib/repo";
+import { escucharCajas, escucharMetas, escucharRegistroHoy } from "./lib/repo";
 
 type Vista = "hoy" | "historial" | "informe";
 
 export default function App() {
   const [usuario, setUsuario] = useState<Usuario | null | "cargando">("cargando");
   const [cajas, setCajas] = useState<Caja[]>([]);
+  const [metas, setMetas] = useState<MetasPorAnio>({});
   const [registroHoy, setRegistroHoy] = useState<RegistroDiario | null>(null);
   const [vista, setVista] = useState<Vista>("hoy");
 
@@ -37,9 +39,11 @@ export default function App() {
     if (!usuario || usuario === "cargando") return;
     const detenerCajas = escucharCajas(usuario.cedula, setCajas);
     const detenerRegistro = escucharRegistroHoy(usuario.cedula, setRegistroHoy);
+    const detenerMetas = escucharMetas(usuario.cedula, setMetas);
     return () => {
       detenerCajas();
       detenerRegistro();
+      detenerMetas();
     };
   }, [usuario]);
 
@@ -55,7 +59,7 @@ export default function App() {
   const pestañas: { id: Vista; texto: string }[] = [
     { id: "hoy", texto: "Jornada de hoy" },
     { id: "historial", texto: "Historial" },
-    { id: "informe", texto: "Informe semanal" },
+    { id: "informe", texto: "Informe" },
   ];
 
   return (
@@ -85,6 +89,7 @@ export default function App() {
       )}
 
       <StatTiles cajas={cajas} cajaActiva={cajaActiva} />
+      <AvanceAnios cedula={usuario.cedula} cajas={cajas} metas={metas} />
 
       <nav className="tabs" role="tablist" aria-label="Secciones">
         {pestañas.map((p) => (
@@ -104,7 +109,7 @@ export default function App() {
         <HoyPanel usuario={usuario} cajaActiva={cajaActiva} registroHoy={registroHoy} ultimaCaja={ultimaCaja} />
       )}
       {vista === "historial" && <Historial cedula={usuario.cedula} cajas={cajas} />}
-      {vista === "informe" && <InformeSemanal usuario={usuario} cajas={cajas} />}
+      {vista === "informe" && <Informe usuario={usuario} cajas={cajas} metas={metas} />}
     </div>
   );
 }

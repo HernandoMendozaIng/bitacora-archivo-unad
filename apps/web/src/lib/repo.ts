@@ -9,7 +9,7 @@ import {
   writeBatch,
   type Unsubscribe,
 } from "firebase/firestore";
-import type { Caja, RegistroDiario } from "@bitacora/core";
+import type { Caja, MetaAnio, MetasPorAnio, RegistroDiario } from "@bitacora/core";
 import { hoyStr } from "@bitacora/core";
 import { db } from "../firebase";
 
@@ -24,6 +24,12 @@ function cajaDoc(cedula: string, numero: string) {
 }
 function registroDoc(cedula: string, fecha: string) {
   return doc(db, "usuarios", cedula, "registros", fecha);
+}
+function metasCol(cedula: string) {
+  return collection(db, "usuarios", cedula, "metas");
+}
+function metaDoc(cedula: string, anio: number) {
+  return doc(db, "usuarios", cedula, "metas", String(anio));
 }
 
 // El numero de caja es el id del documento, asi que registrar otra vez un
@@ -52,6 +58,31 @@ export function escucharRegistroHoy(
   return onSnapshot(registroDoc(cedula, hoyStr()), (snap) => {
     onCambio(snap.exists() ? (snap.data() as RegistroDiario) : null);
   });
+}
+
+export function escucharMetas(
+  cedula: string,
+  onCambio: (metas: MetasPorAnio) => void,
+): Unsubscribe {
+  return onSnapshot(metasCol(cedula), (snap) => {
+    const metas: MetasPorAnio = {};
+    for (const d of snap.docs) {
+      const meta = d.data() as MetaAnio;
+      metas[meta.anio] = meta.cajas;
+    }
+    onCambio(metas);
+  });
+}
+
+// Una meta por vigencia, con el año como id: volver a guardarla la
+// corrige, y borrarla deja el año otra vez "sin definir".
+export async function guardarMeta(cedula: string, anio: number, cajas: number) {
+  const meta: MetaAnio = { anio, cajas };
+  await setDoc(metaDoc(cedula, anio), meta);
+}
+
+export async function borrarMeta(cedula: string, anio: number) {
+  await deleteDoc(metaDoc(cedula, anio));
 }
 
 export interface DatosNuevaCaja {
