@@ -83,6 +83,35 @@ export function hastaDocumento(posicion: number, diploma = "Diploma"): Documento
   return SECUENCIA.slice(0, posicion + 1).map((nombre) => ({ nombre: nombre === "Diploma" ? diploma : nombre, paginas: 1 }));
 }
 
+// Cada expediente es una carpeta de la caja: si no cuadran, aviso cuantas
+// faltan por registrar (o cuantas sobran, que suele ser un duplicado o un
+// expediente en la caja equivocada).
+export interface CuadreCarpetas {
+  carpetas: number;
+  registrados: number;
+  faltan: number;
+  sobran: number;
+}
+
+export function cuadreCarpetas(carpetas: number, registrados: number): CuadreCarpetas {
+  return {
+    carpetas,
+    registrados,
+    faltan: Math.max(0, carpetas - registrados),
+    sobran: Math.max(0, registrados - carpetas),
+  };
+}
+
+export function textoCuadre(c: CuadreCarpetas): string {
+  if (c.faltan) {
+    return `Faltan ${c.faltan} ${c.faltan === 1 ? "expediente" : "expedientes"} por registrar: la caja tiene ${c.carpetas} carpetas y llevas ${c.registrados}.`;
+  }
+  if (c.sobran) {
+    return `Hay ${c.sobran} ${c.sobran === 1 ? "expediente" : "expedientes"} de más: la caja tiene ${c.carpetas} carpetas y hay ${c.registrados} registrados. Revisa si alguno está repetido o es de otra caja.`;
+  }
+  return `Completa: los ${c.registrados} expedientes coinciden con las ${c.carpetas} carpetas de la caja.`;
+}
+
 // Las tablas van del numero de documento mas bajo al mas alto. Comparo
 // como numero (por largo y luego cifra a cifra) para que 9.876.543 quede
 // antes que 1.096.372.845, sin pasar por Number con cedulas muy largas.

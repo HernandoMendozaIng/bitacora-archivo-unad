@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { Caja, DocumentoExpediente, Expediente } from "@bitacora/core";
 import {
   SECUENCIA,
+  cuadreCarpetas,
+  textoCuadre,
   documentoPorPagina,
   faltantes,
   hastaDocumento,
@@ -78,13 +80,13 @@ export function Expedientes({ cedula, cajas }: Props) {
             <tr>
               <th>Caja</th>
               <th>Vigencia</th>
-              <th className="right">Expedientes</th>
+              <th className="right">Expedientes / carpetas</th>
               <th><span className="sr-only">Abrir</span></th>
             </tr>
           </thead>
           <tbody>
             {ordenadas.map((c) => {
-              const n = todos.filter((e) => e.cajaId === c.id).length;
+              const cuadre = cuadreCarpetas(c.carpetas, todos.filter((e) => e.cajaId === c.id).length);
               return (
                 <tr key={c.id}>
                   <td data-label="Caja" className="caja-num num">{c.numero}</td>
@@ -92,7 +94,10 @@ export function Expedientes({ cedula, cajas }: Props) {
                     {grupoDe(c)}
                     {c.estado === "en_progreso" ? " · en curso" : ""}
                   </td>
-                  <td data-label="Expedientes" className="right num">{n}</td>
+                  <td data-label="Expedientes / carpetas" className="right num">
+                    {cuadre.registrados} de {cuadre.carpetas}{" "}
+                    <EstadoCuadre cuadre={cuadre} />
+                  </td>
                   <td className="right acciones-celda">
                     <button className="btn-secondary btn-sm" onClick={() => setAbierta(c.id!)}>
                       Abrir caja
@@ -163,6 +168,7 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
 
   const paginas = paginar(borrador.documentos);
   const faltan = faltantes(borrador.documentos);
+  const cuadre = cuadreCarpetas(caja.carpetas, expedientes.length);
   const editando = Boolean(borrador.id);
 
   function cambiarDocumentos(documentos: DocumentoExpediente[]) {
@@ -232,6 +238,9 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
               Caja {caja.numero} <span className="hint">· {grupoDe(caja)}</span>
             </h2>
           </div>
+          <span className="hint num">
+            {expedientes.length} de {caja.carpetas} carpetas <EstadoCuadre cuadre={cuadre} />
+          </span>
         </div>
 
         <form className="form" onSubmit={guardar}>
@@ -381,8 +390,15 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
       <section className="card tabla-card">
         <div className="card-head">
           <h2>Expedientes de la caja {caja.numero}</h2>
-          <span className="hint">{expedientes.length} {expedientes.length === 1 ? "expediente" : "expedientes"}</span>
+          <span className="hint">
+            {expedientes.length} de {caja.carpetas} carpetas <EstadoCuadre cuadre={cuadre} />
+          </span>
         </div>
+        {(cuadre.faltan > 0 || cuadre.sobran > 0) && (
+          <div className={`alerta-cuadre${cuadre.sobran ? " sobran" : ""}`} role="status">
+            {textoCuadre(cuadre)}
+          </div>
+        )}
         {!expedientes.length ? (
           <div className="vacio">Aún no hay expedientes dictados en esta caja.</div>
         ) : (
@@ -402,6 +418,12 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
   );
 }
 
+
+function EstadoCuadre({ cuadre }: { cuadre: ReturnType<typeof cuadreCarpetas> }) {
+  if (cuadre.faltan) return <span className="pill progress">Faltan {cuadre.faltan}</span>;
+  if (cuadre.sobran) return <span className="pill sobran">{cuadre.sobran} de más</span>;
+  return <span className="pill done">Completa</span>;
+}
 
 // Con el mouse, un boton que se queda con el foco se "come" el siguiente
 // Espacio. Si el clic fue con mouse (detail > 0) lo suelto; con teclado lo

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
+import { cuadreCarpetas, textoCuadre, documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
 
 const nombres = (d: { documentos: { nombre: string }[] }) => d.documentos.map((x) => x.nombre);
 const paginas = (d: { documentos: { nombre: string; paginas: number }[] }) =>
@@ -176,5 +176,18 @@ describe("unirSinRepetir", () => {
 
   it("respeta cifras repetidas dictadas por separado", () => {
     expect(unirSinRepetir(["dos", "dos", "ocho", "ocho"])).toBe("dos dos ocho ocho");
+  });
+});
+
+describe("cuadreCarpetas", () => {
+  it("dice cuantos expedientes faltan segun las carpetas de la caja", () => {
+    const c = cuadreCarpetas(28, 26);
+    expect(c).toMatchObject({ faltan: 2, sobran: 0 });
+    expect(textoCuadre(c)).toBe("Faltan 2 expedientes por registrar: la caja tiene 28 carpetas y llevas 26.");
+  });
+
+  it("avisa si hay de mas y confirma cuando cuadra", () => {
+    expect(textoCuadre(cuadreCarpetas(4, 5))).toMatch(/^Hay 1 expediente de más/);
+    expect(cuadreCarpetas(4, 4)).toMatchObject({ faltan: 0, sobran: 0 });
   });
 });
