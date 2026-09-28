@@ -220,8 +220,8 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
                 </button>
               )}
               <span className="hint">
-                Ej.: “1096372845 Mendoza Torres Hernando hasta el ICFES falta diploma adicional certificado de notas dos
-                páginas”
+                Ej.: “uno cero nueve seis tres siete dos ocho cuatro cinco, Mendoza Torres Hernando, hasta el ICFES, falta
+                diploma, adicional certificado de notas dos páginas”. El número puedes decirlo cifra por cifra.
               </span>
             </div>
             <label htmlFor="exp-dictado" className="sr-only">Dictado</label>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar } from "./expedientes";
+import { documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
 
 const nombres = (d: { documentos: { nombre: string }[] }) => d.documentos.map((x) => x.nombre);
 const paginas = (d: { documentos: { nombre: string; paginas: number }[] }) =>
@@ -144,5 +144,37 @@ describe("ordenarPorDocumento", () => {
   it("pone arriba el numero mas bajo, comparando como numero", () => {
     const orden = ordenarPorDocumento([{ documento: "1096372845" }, { documento: "9123456" }, { documento: "52987614" }, { documento: "1005678912" }]);
     expect(orden.map((e) => e.documento)).toEqual(["9123456", "52987614", "1005678912", "1096372845"]);
+  });
+});
+
+describe("numero dictado cifra por cifra", () => {
+  const casos = [
+    "uno cero nueve seis tres siete dos ocho cuatro cinco Mendoza Torres Hernando hasta el ICFES",
+    "Uno. Cero. Nueve. Seis. Tres. Siete. Dos. Ocho. Cuatro. Cinco. Mendoza Torres Hernando hasta el ICFES",
+    "uno, cero, nueve, seis, tres, siete, dos, ocho, cuatro, cinco, Mendoza Torres Hernando hasta el ICFES",
+    "1 cero 9 seis 3 siete 2 ocho 4 cinco Mendoza Torres Hernando hasta el ICFES",
+    "1 0 9 6 3 7 2 8 4 5 Mendoza Torres Hernando hasta el ICFES",
+    "1. 0. 9. 6. 3. 7. 2. 8. 4. 5. Mendoza Torres Hernando hasta el ICFES",
+    "cédula uno cero nueve seis tres siete dos ocho cuatro cinco Mendoza Torres Hernando hasta el ICFES",
+  ];
+  for (const dictado of casos) {
+    it(`entiende "${dictado.slice(0, 45)}…"`, () => {
+      const d = interpretarDictado(dictado);
+      expect([d.documento, d.apellidos, d.nombres]).toEqual(["1096372845", "Mendoza Torres", "Hernando"]);
+    });
+  }
+});
+
+describe("unirSinRepetir", () => {
+  it("suma trozos distintos", () => {
+    expect(unirSinRepetir(["uno cero ocho", "dos ocho tres"])).toBe("uno cero ocho dos ocho tres");
+  });
+
+  it("no duplica cuando cada trozo repite todo lo anterior (Chrome en Android)", () => {
+    expect(unirSinRepetir(["uno", "uno cero", "uno cero ocho", "uno cero ocho dos Mendoza"])).toBe("uno cero ocho dos Mendoza");
+  });
+
+  it("respeta cifras repetidas dictadas por separado", () => {
+    expect(unirSinRepetir(["dos", "dos", "ocho", "ocho"])).toBe("dos dos ocho ocho");
   });
 });

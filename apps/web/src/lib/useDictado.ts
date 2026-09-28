@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { unirSinRepetir } from "@bitacora/core";
 
 // Lo minimo de la Web Speech API que uso (TypeScript no la trae completa).
 interface Reconocimiento {
@@ -41,15 +42,13 @@ export function useDictado(onTexto: (texto: string) => void) {
     r.continuous = true;
     r.interimResults = true;
     alEmpezar.current = textoPrevio ? `${textoPrevio.trim()} ` : "";
-    let finales = "";
+    // Reconstruyo el texto desde todos los resultados en cada evento, en
+    // vez de ir sumando: Chrome en Android (y a veces Safari) repite en
+    // cada resultado todo lo dicho antes, y sumarlos duplicaba la cedula y
+    // corria el nombre.
     r.onresult = (e) => {
-      let provisional = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const trozo = e.results[i][0].transcript;
-        if (e.results[i].isFinal) finales += trozo;
-        else provisional += trozo;
-      }
-      onTextoRef.current((alEmpezar.current + finales + provisional).replace(/\s+/g, " "));
+      const trozos = Array.from({ length: e.results.length }, (_, i) => e.results[i][0].transcript);
+      onTextoRef.current((alEmpezar.current + unirSinRepetir(trozos)).replace(/\s+/g, " "));
     };
     r.onerror = (e) => {
       if (e.error === "not-allowed" || e.error === "service-not-allowed") {
@@ -70,3 +69,4 @@ export function useDictado(onTexto: (texto: string) => void) {
 
   return { disponible, escuchando, error, empezar, detener };
 }
+

@@ -152,6 +152,22 @@ function titulo(texto: string): string {
 
 const CLAVES = /\b(hasta|faltan?|sin|adicional(?:es)?|ademas|completo|con todos? los documentos|tiene todo)\b/;
 
+// Une los resultados del reconocimiento quitando lo repetido: si un trozo
+// ya trae todo lo anterior al principio, lo reemplaza en vez de sumarse.
+export function unirSinRepetir(trozos: string[]): string {
+  let texto = "";
+  for (const bruto of trozos) {
+    const trozo = bruto.trim();
+    if (!trozo) continue;
+    const previo = texto.trim().toLowerCase();
+    // Solo si es mas largo: dos trozos iguales seguidos ("dos", "dos") son
+    // cifras repetidas de verdad al dictar cifra por cifra.
+    if (previo && trozo.length > previo.length && trozo.toLowerCase().startsWith(previo)) texto = trozo;
+    else texto = texto ? `${texto} ${trozo}` : trozo;
+  }
+  return texto;
+}
+
 // ---------- Numeros dictados en palabras ----------
 //
 // El reconocimiento de voz a veces escribe la cedula en palabras: cifra por
