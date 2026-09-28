@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Caja, DocumentoExpediente, Expediente } from "@bitacora/core";
 import {
   SECUENCIA,
@@ -135,6 +135,32 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
     setBorrador((b) => ({ ...b, ...d }));
   }
 
+  function alternarDictado() {
+    if (voz.escuchando) voz.detener();
+    else voz.empezar(dictado);
+  }
+
+  // Espacio o Enter prenden y apagan el dictado para no tener que tocar el
+  // boton entre expediente y expediente. No lo hago mientras se escribe en
+  // un campo (ahi el espacio es un espacio), salvo Enter en el cuadro del
+  // dictado, donde un salto de linea no sirve. En botones tampoco: ahi
+  // Espacio/Enter ya los presionan (incluido el del microfono).
+  const alternarRef = useRef(alternarDictado);
+  alternarRef.current = alternarDictado;
+  useEffect(() => {
+    if (!voz.disponible) return;
+    const alTeclear = (e: KeyboardEvent) => {
+      if ((e.key !== " " && e.key !== "Enter") || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = e.target as HTMLElement;
+      const enDictado = el.id === "exp-dictado";
+      if (enDictado ? e.key !== "Enter" : el.closest("input, textarea, select, button, a, [contenteditable], dialog")) return;
+      e.preventDefault();
+      alternarRef.current();
+    };
+    window.addEventListener("keydown", alTeclear);
+    return () => window.removeEventListener("keydown", alTeclear);
+  }, [voz.disponible]);
+
   const paginas = paginar(borrador.documentos);
   const faltan = faltantes(borrador.documentos);
   const editando = Boolean(borrador.id);
@@ -148,6 +174,9 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
     setBorrador(VACIO);
     setDictado("");
     setError("");
+    // Suelto el foco (quedaba en "Guardar") para que el siguiente Espacio
+    // arranque el dictado del proximo expediente y no vuelva a guardar.
+    (document.activeElement as HTMLElement | null)?.blur();
   }
 
   async function guardar(e: React.FormEvent) {
@@ -212,7 +241,7 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
                 <button
                   type="button"
                   className={voz.escuchando ? "btn-danger confirmar microfono" : "btn-primary microfono"}
-                  onClick={() => (voz.escuchando ? voz.detener() : voz.empezar(dictado))}
+                  onClick={alternarDictado}
                   aria-pressed={voz.escuchando}
                 >
                   <span className="punto" aria-hidden />
@@ -222,6 +251,7 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
               <span className="hint">
                 Ej.: “uno cero nueve seis tres siete dos ocho cuatro cinco, Mendoza Torres Hernando, hasta el ICFES, falta
                 diploma, adicional certificado de notas dos páginas”. El número puedes decirlo cifra por cifra.
+                {voz.disponible && <> <kbd>Espacio</kbd> o <kbd>Enter</kbd> inician y detienen el dictado.</>}
               </span>
             </div>
             <label htmlFor="exp-dictado" className="sr-only">Dictado</label>
@@ -259,7 +289,8 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
                   key={corto}
                   type="button"
                   className="btn-secondary btn-sm"
-                  onClick={() => {
+                  onClick={(e) => {
+                    soltarFocoSiEsClic(e);
                     const diploma = borrador.documentos.find((d) => /^diploma/i.test(d.nombre))?.nombre ?? "Diploma";
                     cambiarDocumentos([...hastaDocumento(i, diploma), ...borrador.documentos.filter((d) => posicionEnSecuencia(d.nombre) < 0)]);
                   }}
@@ -299,7 +330,10 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
                     type="button"
                     className="btn-text btn-sm"
                     aria-label={`Quitar ${d.nombre}`}
-                    onClick={() => cambiarDocumentos(borrador.documentos.filter((_, j) => j !== i))}
+                    onClick={(e) => {
+                      soltarFocoSiEsClic(e);
+                      cambiarDocumentos(borrador.documentos.filter((_, j) => j !== i));
+                    }}
                   >
                     Quitar
                   </button>
@@ -318,7 +352,8 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
                 type="button"
                 className="btn-secondary btn-sm"
                 disabled={!nuevoAdicional.trim()}
-                onClick={() => {
+                onClick={(e) => {
+                  soltarFocoSiEsClic(e);
                   cambiarDocumentos([...borrador.documentos, { nombre: nuevoAdicional.trim(), paginas: 1 }]);
                   setNuevoAdicional("");
                 }}
@@ -367,6 +402,13 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
   );
 }
 
+
+// Con el mouse, un boton que se queda con el foco se "come" el siguiente
+// Espacio. Si el clic fue con mouse (detail > 0) lo suelto; con teclado lo
+// dejo, para no romper la navegacion con Tab.
+function soltarFocoSiEsClic(e: React.MouseEvent<HTMLElement>) {
+  if (e.detail > 0) e.currentTarget.blur();
+}
 
 interface PropsTabla {
   expedientes: Expediente[];
