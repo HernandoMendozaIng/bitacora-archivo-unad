@@ -104,6 +104,20 @@ service cloud.firestore {
         && d.cajas is list && d.cajas.size() <= 3000;
     }
 
+    // Expediente dictado por caja: datos del estudiante y los documentos que
+    // tiene, cada uno con cuantas paginas ocupa.
+    function expedienteValido() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['cajaId', 'cajaNumero', 'documento', 'apellidos', 'nombres', 'documentos', 'creadoEn'])
+        && textoCorto(d.cajaId, 60)
+        && textoCorto(d.cajaNumero, 20)
+        && d.documento is string && d.documento.size() <= 20
+        && d.apellidos is string && d.apellidos.size() <= 120
+        && d.nombres is string && d.nombres.size() <= 120
+        && d.documentos is list && d.documentos.size() <= 40
+        && d.creadoEn is string;
+    }
+
     match /usuarios/{cedula} {
       allow get: if autenticado();
       allow create, update: if autenticado() && usuarioValido(cedula);
@@ -116,6 +130,11 @@ service cloud.firestore {
       match /registros/{fecha} {
         allow read, delete: if autenticado();
         allow create, update: if autenticado() && registroValido(fecha);
+      }
+
+      match /expedientes/{id} {
+        allow read, delete: if autenticado();
+        allow create, update: if autenticado() && expedienteValido();
       }
 
       match /metas/{id} {

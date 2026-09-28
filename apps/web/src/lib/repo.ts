@@ -1,4 +1,5 @@
 import {
+  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -9,7 +10,7 @@ import {
   writeBatch,
   type Unsubscribe,
 } from "firebase/firestore";
-import type { Caja, Clasificacion, Meta, MonitorPublico, RegistroDiario } from "@bitacora/core";
+import type { Caja, Clasificacion, Expediente, Meta, MonitorPublico, RegistroDiario } from "@bitacora/core";
 import { hoyStr, idCaja, mismaCaja, nombreGrupo, esClasificacion } from "@bitacora/core";
 import { db } from "../firebase";
 
@@ -278,4 +279,25 @@ export async function eliminarCaja(cedula: string, caja: Caja) {
 export function mensajeError(e: unknown): string {
   if (e instanceof CajaDuplicadaError) return e.message;
   return "No se pudo guardar. Revisa tu conexión e intenta de nuevo.";
+}
+
+// Expedientes que Hernando dicta por caja. Van bajo su perfil y nunca en
+// el directorio del equipo: son datos de estudiantes.
+function expedientesCol(cedula: string) {
+  return collection(db, "usuarios", cedula, "expedientes");
+}
+
+export function escucharExpedientes(cedula: string, onCambio: (expedientes: Expediente[]) => void): Unsubscribe {
+  return onSnapshot(expedientesCol(cedula), (snap) => {
+    onCambio(snap.docs.map((d) => ({ ...(d.data() as Expediente), id: d.id })));
+  });
+}
+
+export async function guardarExpediente(cedula: string, { id, ...expediente }: Expediente) {
+  if (id) await setDoc(doc(expedientesCol(cedula), id), expediente);
+  else await addDoc(expedientesCol(cedula), expediente);
+}
+
+export async function borrarExpediente(cedula: string, id: string) {
+  await deleteDoc(doc(expedientesCol(cedula), id));
 }

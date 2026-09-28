@@ -8,13 +8,14 @@ import { Perfil } from "./components/Perfil";
 import { HoyPanel } from "./components/HoyPanel";
 import { Historial } from "./components/Historial";
 import { Informe } from "./components/Informe";
+import { Expedientes } from "./components/Expedientes";
 import { cedulaGuardada, cerrarSesion, buscarUsuario } from "./lib/sesion";
 import { entrarAnonimo } from "./firebase";
 import { asignarIdPublico, escucharCajas, escucharMetas, escucharRegistroHoy } from "./lib/repo";
-import { nuevoIdPublico } from "./lib/firma";
+import { nuevoIdPublico, tieneExpedientes } from "./lib/firma";
 import { useEquipo } from "./lib/useEquipo";
 
-type Vista = "hoy" | "historial" | "informe";
+type Vista = "hoy" | "historial" | "informe" | "expedientes";
 
 export default function App() {
   const [usuario, setUsuario] = useState<Usuario | null | "cargando">("cargando");
@@ -98,6 +99,10 @@ interface PropsTablero {
 function Tablero({ usuario, cajas, metas, datosListos, registroHoy, onUsuario }: PropsTablero) {
   const [vista, setVista] = useState<Vista>("hoy");
   const [editandoPerfil, setEditandoPerfil] = useState(false);
+  const [conExpedientes, setConExpedientes] = useState(false);
+  useEffect(() => {
+    tieneExpedientes(usuario.cedula).then(setConExpedientes).catch(() => {});
+  }, [usuario.cedula]);
   const equipo = useEquipo(usuario, cajas, metas, datosListos);
 
   // Ordeno primero para que, si por datos viejos quedaran dos cajas en curso,
@@ -110,6 +115,7 @@ function Tablero({ usuario, cajas, metas, datosListos, registroHoy, onUsuario }:
     { id: "hoy", texto: "Jornada de hoy" },
     { id: "historial", texto: "Historial" },
     { id: "informe", texto: "Informe" },
+    ...(conExpedientes ? [{ id: "expedientes" as const, texto: "Expedientes" }] : []),
   ];
 
   return (
@@ -175,6 +181,7 @@ function Tablero({ usuario, cajas, metas, datosListos, registroHoy, onUsuario }:
         />
       )}
       {vista === "informe" && <Informe usuario={usuario} cajas={cajas} metas={metas} equipo={equipo} />}
+      {vista === "expedientes" && conExpedientes && <Expedientes cedula={usuario.cedula} cajas={cajas} />}
       {editandoPerfil && (
         <Perfil
           usuario={usuario}

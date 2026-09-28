@@ -3,3 +3,4 @@ export * from "./date";
 export * from "./report";
 export * from "./periodo";
 export * from "./equipo";
+export * from "./expedientes";

@@ -4,6 +4,9 @@
 // contra el SHA-256 de su cédula para no dejar la cédula en el repositorio.
 const FIRMANTES = ["81521d288c9bb66a4e3e37715bfe0e51919cef7ee4292829681da08a8ce8453f"];
 
+// La seccion de expedientes es solo para Hernando.
+export const tieneExpedientes = (cedula: string) => tieneFirma(cedula);
+
 export async function tieneFirma(cedula: string): Promise<boolean> {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cedula));
   const hex = [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");

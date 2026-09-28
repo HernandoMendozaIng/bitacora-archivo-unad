@@ -1,0 +1,430 @@
+import { useEffect, useState } from "react";
+import type { Caja, DocumentoExpediente, Expediente } from "@bitacora/core";
+import {
+  SECUENCIA,
+  documentoPorPagina,
+  faltantes,
+  hastaDocumento,
+  interpretarDictado,
+  nombreGrupo,
+  esClasificacion,
+  ordenarDocumentos,
+  ordenarRecientes,
+  paginar,
+  posicionEnSecuencia,
+  textoPaginas,
+} from "@bitacora/core";
+import { borrarExpediente, escucharExpedientes, guardarExpediente, mensajeError } from "../lib/repo";
+import { useDictado } from "../lib/useDictado";
+
+interface Props {
+  cedula: string;
+  cajas: Caja[];
+}
+
+interface Borrador {
+  id?: string;
+  creadoEn?: string;
+  documento: string;
+  apellidos: string;
+  nombres: string;
+  documentos: DocumentoExpediente[];
+}
+
+const VACIO: Borrador = { documento: "", apellidos: "", nombres: "", documentos: hastaDocumento(SECUENCIA.length - 1) };
+
+const CORTOS = ["Identidad", "Diploma", "Acta", "ICFES"];
+
+function grupoDe(c: Caja) {
+  return c.anioDocumentos !== null && esClasificacion(c.clasificacion)
+    ? nombreGrupo({ anio: c.anioDocumentos, clasificacion: c.clasificacion })
+    : "Sin año o clasificación";
+}
+
+// Primero mis cajas con cuantos expedientes lleva cada una; al abrir una
+// dicto sus expedientes y veo su tabla por paginas. Todo queda en la app:
+// de aqui los paso despues a la base de datos oficial.
+export function Expedientes({ cedula, cajas }: Props) {
+  const ordenadas = ordenarRecientes(cajas);
+  const [abierta, setAbierta] = useState<string | null>(null);
+  const [todos, setTodos] = useState<Expediente[]>([]);
+
+  useEffect(() => escucharExpedientes(cedula, setTodos), [cedula]);
+
+  const caja = ordenadas.find((c) => c.id === abierta);
+  if (caja) {
+    return (
+      <CajaExpedientes
+        cedula={cedula}
+        caja={caja}
+        expedientes={todos.filter((e) => e.cajaId === caja.id).sort((a, b) => a.creadoEn.localeCompare(b.creadoEn))}
+        onVolver={() => setAbierta(null)}
+      />
+    );
+  }
+
+  return (
+    <section className="card tabla-card">
+      <div className="card-head">
+        <h2>Expedientes por caja</h2>
+        <span className="hint">Abre una caja para dictar sus expedientes y ver su tabla.</span>
+      </div>
+      {!ordenadas.length ? (
+        <div className="vacio">Registra primero una caja para dictar sus expedientes.</div>
+      ) : (
+        <table className="tabla-historial">
+          <thead>
+            <tr>
+              <th>Caja</th>
+              <th>Vigencia</th>
+              <th className="right">Expedientes</th>
+              <th><span className="sr-only">Abrir</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {ordenadas.map((c) => {
+              const n = todos.filter((e) => e.cajaId === c.id).length;
+              return (
+                <tr key={c.id}>
+                  <td data-label="Caja" className="caja-num num">{c.numero}</td>
+                  <td data-label="Vigencia">
+                    {grupoDe(c)}
+                    {c.estado === "en_progreso" ? " · en curso" : ""}
+                  </td>
+                  <td data-label="Expedientes" className="right num">{n}</td>
+                  <td className="right acciones-celda">
+                    <button className="btn-secondary btn-sm" onClick={() => setAbierta(c.id!)}>
+                      Abrir caja
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+interface PropsCaja {
+  cedula: string;
+  caja: Caja;
+  expedientes: Expediente[];
+  onVolver: () => void;
+}
+
+// Mientras reviso la caja voy dictando cada expediente: documento,
+// apellidos, nombres y hasta que documento tiene. La app lo reparte en los
+// campos, yo corrijo lo que haya entendido mal y guardo.
+function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
+  const [borrador, setBorrador] = useState<Borrador>(VACIO);
+  const [dictado, setDictado] = useState("");
+  const [nuevoAdicional, setNuevoAdicional] = useState("");
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState("");
+  const [confirmarBorrado, setConfirmarBorrado] = useState<string | null>(null);
+
+  // Cada vez que cambia lo dictado (por voz o escrito) vuelvo a llenar los
+  // campos; lo que corrija a mano despues de dictar se respeta.
+  const voz = useDictado((texto) => aplicarDictado(texto));
+  function aplicarDictado(texto: string) {
+    setDictado(texto);
+    const d = interpretarDictado(texto);
+    setBorrador((b) => ({ ...b, ...d }));
+  }
+
+  const paginas = paginar(borrador.documentos);
+  const faltan = faltantes(borrador.documentos);
+  const editando = Boolean(borrador.id);
+
+  function cambiarDocumentos(documentos: DocumentoExpediente[]) {
+    setBorrador((b) => ({ ...b, documentos: ordenarDocumentos(documentos) }));
+  }
+
+  function limpiar() {
+    voz.detener();
+    setBorrador(VACIO);
+    setDictado("");
+    setError("");
+  }
+
+  async function guardar(e: React.FormEvent) {
+    e.preventDefault();
+    if (!caja.id) return;
+    const documento = borrador.documento.replace(/\D/g, "");
+    if (!documento) return setError("Falta el número de documento.");
+    if (!borrador.apellidos.trim() && !borrador.nombres.trim()) return setError("Faltan los apellidos y nombres.");
+    const repetido = expedientes.find((x) => x.documento === documento && x.id !== borrador.id);
+    if (repetido) return setError(`El documento ${documento} ya está en esta caja (${repetido.apellidos} ${repetido.nombres}).`);
+    voz.detener();
+    setGuardando(true);
+    setError("");
+    try {
+      await guardarExpediente(cedula, {
+        id: borrador.id,
+        cajaId: caja.id,
+        cajaNumero: caja.numero,
+        documento,
+        apellidos: borrador.apellidos.trim(),
+        nombres: borrador.nombres.trim(),
+        documentos: borrador.documentos.map((d) => ({ nombre: d.nombre.trim(), paginas: Math.max(1, d.paginas) })),
+        creadoEn: borrador.creadoEn ?? new Date().toISOString(),
+      });
+      limpiar();
+    } catch (err) {
+      setError(mensajeError(err));
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function borrar(id: string) {
+    if (confirmarBorrado !== id) return setConfirmarBorrado(id);
+    setConfirmarBorrado(null);
+    try {
+      await borrarExpediente(cedula, id);
+      if (borrador.id === id) limpiar();
+    } catch (err) {
+      setError(mensajeError(err));
+    }
+  }
+
+  return (
+    <div className="expedientes">
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <button className="btn-text btn-sm volver" onClick={() => { limpiar(); onVolver(); }}>
+              ← Todas las cajas
+            </button>
+            <h2>
+              Caja {caja.numero} <span className="hint">· {grupoDe(caja)}</span>
+            </h2>
+          </div>
+        </div>
+
+        <form className="form" onSubmit={guardar}>
+          <div className="dictado">
+            <div className="dictado-barra">
+              {voz.disponible && (
+                <button
+                  type="button"
+                  className={voz.escuchando ? "btn-danger confirmar microfono" : "btn-primary microfono"}
+                  onClick={() => (voz.escuchando ? voz.detener() : voz.empezar(dictado))}
+                  aria-pressed={voz.escuchando}
+                >
+                  <span className="punto" aria-hidden />
+                  {voz.escuchando ? "Detener" : dictado ? "Seguir dictando" : "Dictar expediente"}
+                </button>
+              )}
+              <span className="hint">
+                Ej.: “1096372845 Mendoza Torres Hernando hasta el ICFES falta diploma adicional certificado de notas dos
+                páginas”
+              </span>
+            </div>
+            <label htmlFor="exp-dictado" className="sr-only">Dictado</label>
+            <textarea
+              id="exp-dictado"
+              rows={3}
+              value={dictado}
+              onChange={(e) => aplicarDictado(e.target.value)}
+              placeholder={voz.disponible ? "Lo que dictes aparece aquí; también puedes escribirlo." : "Escribe o dicta con el micrófono del teclado."}
+            />
+            {voz.error && <div className="error-msg">{voz.error}</div>}
+          </div>
+
+          <div className="form-grid tres">
+            <div className="field">
+              <label htmlFor="exp-doc">Número de documento</label>
+              <input id="exp-doc" inputMode="numeric" value={borrador.documento} onChange={(e) => setBorrador({ ...borrador, documento: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="exp-ape">Apellidos</label>
+              <input id="exp-ape" value={borrador.apellidos} onChange={(e) => setBorrador({ ...borrador, apellidos: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="exp-nom">Nombres</label>
+              <input id="exp-nom" value={borrador.nombres} onChange={(e) => setBorrador({ ...borrador, nombres: e.target.value })} />
+            </div>
+          </div>
+
+          <div className="field">
+            <span className="etiqueta-campo">Documentos y páginas</span>
+            <div className="acciones hasta">
+              <span className="hint">Tiene hasta:</span>
+              {CORTOS.map((corto, i) => (
+                <button
+                  key={corto}
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => {
+                    const diploma = borrador.documentos.find((d) => /^diploma/i.test(d.nombre))?.nombre ?? "Diploma";
+                    cambiarDocumentos([...hastaDocumento(i, diploma), ...borrador.documentos.filter((d) => posicionEnSecuencia(d.nombre) < 0)]);
+                  }}
+                >
+                  {corto}
+                </button>
+              ))}
+            </div>
+            <ol className="lista-documentos">
+              {paginas.map((d, i) => (
+                <li key={`${d.nombre}-${i}`}>
+                  <span className="pagina num">Pág. {textoPaginas(d)}</span>
+                  <input
+                    aria-label="Documento"
+                    value={d.nombre}
+                    onChange={(e) =>
+                      setBorrador({ ...borrador, documentos: borrador.documentos.map((x, j) => (j === i ? { ...x, nombre: e.target.value } : x)) })
+                    }
+                  />
+                  <label className="cuantas">
+                    <input
+                      type="number"
+                      min={1}
+                      inputMode="numeric"
+                      aria-label={`Páginas de ${d.nombre}`}
+                      value={d.paginas}
+                      onChange={(e) =>
+                        setBorrador({
+                          ...borrador,
+                          documentos: borrador.documentos.map((x, j) => (j === i ? { ...x, paginas: Math.max(1, Number(e.target.value) || 1) } : x)),
+                        })
+                      }
+                    />
+                    {d.paginas === 1 ? "pág." : "págs."}
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-text btn-sm"
+                    aria-label={`Quitar ${d.nombre}`}
+                    onClick={() => cambiarDocumentos(borrador.documentos.filter((_, j) => j !== i))}
+                  >
+                    Quitar
+                  </button>
+                </li>
+              ))}
+            </ol>
+            <div className="acciones">
+              <input
+                className="entrada-adicional"
+                placeholder="Documento adicional"
+                aria-label="Documento adicional"
+                value={nuevoAdicional}
+                onChange={(e) => setNuevoAdicional(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                disabled={!nuevoAdicional.trim()}
+                onClick={() => {
+                  cambiarDocumentos([...borrador.documentos, { nombre: nuevoAdicional.trim(), paginas: 1 }]);
+                  setNuevoAdicional("");
+                }}
+              >
+                Agregar
+              </button>
+            </div>
+            <span className="hint">{faltan.length ? `Faltan: ${faltan.join(", ")}.` : "Tiene todos los documentos de la secuencia."}</span>
+          </div>
+
+          {error && <div className="error-msg">{error}</div>}
+          <div className="acciones">
+            <button className="btn-primary" type="submit" disabled={guardando}>
+              {guardando ? "Guardando…" : editando ? "Guardar cambios" : "Guardar expediente"}
+            </button>
+            {(editando || dictado) && (
+              <button className="btn-secondary" type="button" onClick={limpiar} disabled={guardando}>
+                {editando ? "Cancelar edición" : "Limpiar"}
+              </button>
+            )}
+          </div>
+        </form>
+      </section>
+
+      <section className="card tabla-card">
+        <div className="card-head">
+          <h2>Expedientes de la caja {caja.numero}</h2>
+          <span className="hint">{expedientes.length} {expedientes.length === 1 ? "expediente" : "expedientes"}</span>
+        </div>
+        {!expedientes.length ? (
+          <div className="vacio">Aún no hay expedientes dictados en esta caja.</div>
+        ) : (
+          <TablaPorPaginas
+            expedientes={expedientes}
+            confirmarBorrado={confirmarBorrado}
+            onEditar={(x) => {
+              setBorrador({ ...x });
+              setDictado("");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            onBorrar={borrar}
+          />
+        )}
+      </section>
+    </div>
+  );
+}
+
+
+interface PropsTabla {
+  expedientes: Expediente[];
+  confirmarBorrado: string | null;
+  onEditar: (x: Expediente) => void;
+  onBorrar: (id: string) => void;
+}
+
+// Una fila por expediente y una columna por pagina: debajo del 1, 2, 3...
+// va el documento que ocupa esa pagina. Tantas columnas como tenga el
+// expediente mas largo de la caja.
+function TablaPorPaginas({ expedientes, confirmarBorrado, onEditar, onBorrar }: PropsTabla) {
+  const filas = expedientes.map((x) => ({ x, paginas: documentoPorPagina(x.documentos) }));
+  const columnas = Math.max(...filas.map((f) => f.paginas.length), SECUENCIA.length);
+
+  return (
+    <div className="tabla-desliza">
+      <table className="tabla-paginas">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Documento</th>
+            <th>Apellidos</th>
+            <th>Nombres</th>
+            {Array.from({ length: columnas }, (_, i) => (
+              <th key={i} className="pag">{i + 1}</th>
+            ))}
+            <th>Faltan</th>
+            <th><span className="sr-only">Acciones</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {filas.map(({ x, paginas }, n) => (
+            <tr key={x.id}>
+              <td className="num">{n + 1}</td>
+              <td className="num">{x.documento}</td>
+              <td>{x.apellidos}</td>
+              <td>{x.nombres}</td>
+              {Array.from({ length: columnas }, (_, i) => {
+                const p = paginas[i];
+                return (
+                  <td key={i} className={p?.continua ? "pag continua" : "pag"}>
+                    {p ? p.nombre : ""}
+                  </td>
+                );
+              })}
+              <td className="faltan">{faltantes(x.documentos).join(", ") || "—"}</td>
+              <td>
+                <div className="acciones-fila">
+                  <button className="btn-secondary btn-sm" onClick={() => onEditar(x)}>Editar</button>
+                  <button className={`btn-danger btn-sm${confirmarBorrado === x.id ? " confirmar" : ""}`} onClick={() => onBorrar(x.id!)}>
+                    {confirmarBorrado === x.id ? "¿Borrar?" : "Borrar"}
+                  </button>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
