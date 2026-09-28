@@ -215,6 +215,16 @@ export async function corregirRegistroHoy(cedula: string, registro: RegistroDiar
   await batch.commit();
 }
 
+// Para quien empieza a usar la bitacora con cajas ya hechas: la caja entra
+// con sus fechas reales y sin registro diario (esos dias ya pasaron).
+export async function registrarCajaAnterior(cedula: string, caja: Caja) {
+  const ref = cajaDoc(cedula, caja.numero);
+  await runTransaction(db, async (tx) => {
+    if ((await tx.get(ref)).exists()) throw new CajaDuplicadaError(caja.numero);
+    tx.set(ref, caja);
+  });
+}
+
 export async function actualizarCaja(cedula: string, numero: string, cambios: Partial<Caja>) {
   await updateDoc(cajaDoc(cedula, numero), cambios);
 }

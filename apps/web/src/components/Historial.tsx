@@ -1,26 +1,39 @@
 import { useEffect, useRef, useState } from "react";
-import type { Caja } from "@bitacora/core";
-import { formatoCorto, ordenarRecientes } from "@bitacora/core";
-import { actualizarCaja, eliminarCaja, mensajeError } from "../lib/repo";
+import type { Caja, MonitorPublico } from "@bitacora/core";
+import { formatoCorto, hoyStr, listaNatural, nombreGrupo, ordenarRecientes, posiblesDuplicados } from "@bitacora/core";
+import { actualizarCaja, eliminarCaja, mensajeError, registrarCajaAnterior } from "../lib/repo";
 import { EstadoPill } from "./EstadoPill";
 
 interface Props {
   cedula: string;
   cajas: Caja[];
+  companeros: MonitorPublico[];
 }
 
-export function Historial({ cedula, cajas }: Props) {
-  const [editando, setEditando] = useState<Caja | null>(null);
+// "nueva" abre la misma ventana de edicion pero vacia, para registrar cajas
+// que hice antes de empezar a usar la bitacora.
+type Edicion = Caja | "nueva" | null;
+
+export function Historial({ cedula, cajas, companeros }: Props) {
+  const [editando, setEditando] = useState<Edicion>(null);
   const ordenadas = ordenarRecientes(cajas);
 
   return (
     <div className="card tabla-card">
       <div className="card-head">
         <h2>Historial de cajas</h2>
-        <span className="hint">{cajas.length} {cajas.length === 1 ? "caja" : "cajas"} · la más reciente arriba</span>
+        <div className="acciones">
+          <span className="hint">{cajas.length} {cajas.length === 1 ? "caja" : "cajas"} · la más reciente arriba</span>
+          <button className="btn-secondary btn-sm" onClick={() => setEditando("nueva")}>
+            + Registrar caja anterior
+          </button>
+        </div>
       </div>
       {!ordenadas.length ? (
-        <div className="vacio">Aún no hay cajas registradas.</div>
+        <div className="vacio">
+          Aún no hay cajas registradas. Si ya llevabas cajas antes de usar la bitácora, regístralas con
+          “Registrar caja anterior”.
+        </div>
       ) : (
         <table className="tabla-historial">
           <thead>
@@ -58,8 +71,11 @@ export function Historial({ cedula, cajas }: Props) {
       {editando && (
         <EditarCaja
           cedula={cedula}
-          caja={editando}
-          otraEnCurso={cajas.find((c) => c.estado === "en_progreso" && c.numero !== editando.numero) ?? null}
+          caja={editando === "nueva" ? null : editando}
+          otraEnCurso={
+            cajas.find((c) => c.estado === "en_progreso" && (editando === "nueva" || c.numero !== editando.numero)) ?? null
+          }
+          companeros={editando === "nueva" ? companeros : []}
           onCerrar={() => setEditando(null)}
         />
       )}
@@ -69,23 +85,31 @@ export function Historial({ cedula, cajas }: Props) {
 
 interface PropsEdicion {
   cedula: string;
-  caja: Caja;
+  // null = caja anterior que se registra por primera vez
+  caja: Caja | null;
   otraEnCurso: Caja | null;
+  companeros: MonitorPublico[];
   onCerrar: () => void;
 }
 
 // Editar en una ventana aparte en vez de dentro de la fila: la fila con
 // siete campos abiertos obligaba a deslizar de lado para llegar a Guardar.
-function EditarCaja({ cedula, caja, otraEnCurso, onCerrar }: PropsEdicion) {
+function EditarCaja({ cedula, caja, otraEnCurso, companeros, onCerrar }: PropsEdicion) {
   const dialogoRef = useRef<HTMLDialogElement>(null);
-  const [carpetas, setCarpetas] = useState(caja.carpetas.toString());
-  const [inicio, setInicio] = useState(caja.fechaInicio);
-  const [fin, setFin] = useState(caja.fechaFin ?? "");
-  const [anio, setAnio] = useState(caja.anioDocumentos?.toString() ?? "");
-  const [clasificacion, setClasificacion] = useState(caja.clasificacion ?? "INACTIVA");
+  const esNueva = caja === null;
+  const [numero, setNumero] = useState(caja?.numero ?? "");
+  const [carpetas, setCarpetas] = useState(caja?.carpetas.toString() ?? "");
+  const [inicio, setInicio] = useState(caja?.fechaInicio ?? "");
+  const [fin, setFin] = useState(caja?.fechaFin ?? "");
+  const [anio, setAnio] = useState(caja?.anioDocumentos?.toString() ?? "");
+  const [clasificacion, setClasificacion] = useState(caja?.clasificacion ?? "INACTIVA");
   const [guardando, setGuardando] = useState(false);
   const [confirmarBorrado, setConfirmarBorrado] = useState(false);
   const [error, setError] = useState("");
+  // Compañeros que ya tienen esta misma caja: hasta que diga si es la
+  // misma o es otra, no guardo.
+  const [duplicados, setDuplicados] = useState<MonitorPublico[]>([]);
+  const hoy = hoyStr();
 
   useEffect(() => {
     dialogoRef.current?.showModal();
@@ -93,7 +117,14 @@ function EditarCaja({ cedula, caja, otraEnCurso, onCerrar }: PropsEdicion) {
 
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
+    await validarYGuardar(undefined);
+  }
+
+  // compartidaCon: undefined = aun no pregunte por duplicados; null = es
+  // otra caja; un id = es la misma caja que la de ese compañero.
+  async function validarYGuardar(compartidaCon: string | null | undefined) {
     setError("");
+    const numeroLimpio = numero.trim();
     const carpetasNum = Number(carpetas);
     const anioNum = anio ? Number(anio) : null;
     if (!Number.isInteger(carpetasNum) || carpetasNum < 1) {
@@ -102,23 +133,44 @@ function EditarCaja({ cedula, caja, otraEnCurso, onCerrar }: PropsEdicion) {
     if (anioNum !== null && (!Number.isInteger(anioNum) || anioNum < 1900)) {
       return setError("El año de los documentos no es válido.");
     }
+    if (esNueva && !numeroLimpio) return setError("Escribe el número de la caja.");
     if (!inicio) return setError("La fecha de inicio es obligatoria.");
     if (fin && fin < inicio) return setError("La fecha de fin no puede ser antes del inicio.");
+    if (esNueva && (inicio > hoy || (fin && fin > hoy))) return setError("Las fechas no pueden ser posteriores a hoy.");
     // Quitarle la fecha de fin a una caja la vuelve a dejar en curso, y la
     // jornada de hoy solo sabe trabajar con una caja en curso a la vez.
     if (!fin && otraEnCurso) {
-      return setError(`La caja ${otraEnCurso.numero} ya está en curso; termínala antes de reabrir esta.`);
+      return setError(
+        esNueva
+          ? `La caja ${otraEnCurso.numero} ya está en curso: ponle a esta la fecha en que la terminaste.`
+          : `La caja ${otraEnCurso.numero} ya está en curso; termínala antes de reabrir esta.`,
+      );
     }
+    if (esNueva && compartidaCon === undefined) {
+      const repetidos = posiblesDuplicados("", companeros, numeroLimpio, anioNum, clasificacion);
+      if (repetidos.length) return setDuplicados(repetidos);
+    }
+    setDuplicados([]);
     setGuardando(true);
+    const datos = {
+      carpetas: carpetasNum,
+      fechaInicio: inicio,
+      fechaFin: fin || null,
+      estado: fin ? ("terminada" as const) : ("en_progreso" as const),
+      anioDocumentos: anioNum,
+      clasificacion,
+    };
     try {
-      await actualizarCaja(cedula, caja.numero, {
-        carpetas: carpetasNum,
-        fechaInicio: inicio,
-        fechaFin: fin || null,
-        estado: fin ? "terminada" : "en_progreso",
-        anioDocumentos: anioNum,
-        clasificacion,
-      });
+      if (esNueva) {
+        await registrarCajaAnterior(cedula, {
+          ...datos,
+          numero: numeroLimpio,
+          monitorCedula: cedula,
+          compartidaCon: compartidaCon ?? null,
+        });
+      } else {
+        await actualizarCaja(cedula, caja.numero, datos);
+      }
       onCerrar();
     } catch (err) {
       setError(mensajeError(err));
@@ -130,6 +182,7 @@ function EditarCaja({ cedula, caja, otraEnCurso, onCerrar }: PropsEdicion) {
   // Borrar pide un segundo clic en el mismo boton en vez de un confirm()
   // del navegador, que en celular se ve fuera de lugar.
   async function borrar() {
+    if (!caja) return;
     if (!confirmarBorrado) return setConfirmarBorrado(true);
     setGuardando(true);
     try {
@@ -149,13 +202,24 @@ function EditarCaja({ cedula, caja, otraEnCurso, onCerrar }: PropsEdicion) {
       onClick={(e) => { if (e.target === dialogoRef.current) onCerrar(); }}
       aria-labelledby="titulo-edicion"
     >
-      <form onSubmit={guardar}>
+      <form onSubmit={guardar} onChange={() => setDuplicados([])}>
         <div className="modal-cuerpo">
           <div>
-            <div className="eyebrow">Editar registro</div>
-            <h2 id="titulo-edicion">Caja {caja.numero}</h2>
+            <div className="eyebrow">{esNueva ? "Registrar caja anterior" : "Editar registro"}</div>
+            <h2 id="titulo-edicion">{esNueva ? "Caja que ya trabajaste" : `Caja ${caja.numero}`}</h2>
           </div>
+          {esNueva && (
+            <p className="hint" style={{ margin: 0 }}>
+              Para las cajas que hiciste antes de empezar a usar la bitácora. Pon las fechas reales en que la trabajaste.
+            </p>
+          )}
           <div className="form-grid">
+            {esNueva && (
+              <div className="field">
+                <label htmlFor="ed-numero">Número de caja</label>
+                <input id="ed-numero" value={numero} onChange={(e) => setNumero(e.target.value)} type="number" min={1} inputMode="numeric" autoFocus />
+              </div>
+            )}
             <div className="field">
               <label htmlFor="ed-carpetas">Carpetas</label>
               <input id="ed-carpetas" value={carpetas} onChange={(e) => setCarpetas(e.target.value)} type="number" min={1} inputMode="numeric" />
@@ -166,11 +230,11 @@ function EditarCaja({ cedula, caja, otraEnCurso, onCerrar }: PropsEdicion) {
             </div>
             <div className="field">
               <label htmlFor="ed-inicio">Fecha de inicio</label>
-              <input id="ed-inicio" value={inicio} onChange={(e) => setInicio(e.target.value)} type="date" />
+              <input id="ed-inicio" value={inicio} onChange={(e) => setInicio(e.target.value)} type="date" max={esNueva ? hoy : undefined} />
             </div>
             <div className="field">
               <label htmlFor="ed-fin">Fecha de fin</label>
-              <input id="ed-fin" value={fin} onChange={(e) => setFin(e.target.value)} type="date" />
+              <input id="ed-fin" value={fin} onChange={(e) => setFin(e.target.value)} type="date" max={esNueva ? hoy : undefined} />
             </div>
             <div className="field">
               <label htmlFor="ed-clasif">Clasificación</label>
@@ -184,22 +248,41 @@ function EditarCaja({ cedula, caja, otraEnCurso, onCerrar }: PropsEdicion) {
             {fin ? "Con fecha de fin, la caja queda como terminada." : "Sin fecha de fin, la caja queda en curso."}
           </div>
           {error && <div className="error-msg">{error}</div>}
+          {duplicados.length > 0 && (
+            <div className="alerta-duplicado" role="alert">
+              <p>
+                La caja <strong>{numero.trim()}</strong> de{" "}
+                {nombreGrupo({ anio: Number(anio), clasificacion: clasificacion as "ACTIVA" | "INACTIVA" })} también la tiene
+                registrada {listaNatural(duplicados.map((m) => m.nombre))}. ¿Es la misma caja o es otra?
+              </p>
+              <div className="acciones">
+                <button type="button" className="btn-primary btn-sm" disabled={guardando} onClick={() => validarYGuardar(duplicados[0].id)}>
+                  Es la misma caja
+                </button>
+                <button type="button" className="btn-secondary btn-sm" disabled={guardando} onClick={() => validarYGuardar(null)}>
+                  Es otra caja
+                </button>
+              </div>
+            </div>
+          )}
         </div>
         <div className="modal-pie">
-          <button
-            type="button"
-            className={`btn-danger${confirmarBorrado ? " confirmar" : ""}`}
-            onClick={borrar}
-            disabled={guardando}
-          >
-            {confirmarBorrado ? "Sí, eliminar caja" : "Eliminar"}
-          </button>
+          {!esNueva && (
+            <button
+              type="button"
+              className={`btn-danger${confirmarBorrado ? " confirmar" : ""}`}
+              onClick={borrar}
+              disabled={guardando}
+            >
+              {confirmarBorrado ? "Sí, eliminar caja" : "Eliminar"}
+            </button>
+          )}
           <div className="derecha">
             <button type="button" className="btn-secondary" onClick={onCerrar} disabled={guardando}>
               Cancelar
             </button>
-            <button type="submit" className="btn-primary" disabled={guardando}>
-              {guardando ? "Guardando…" : "Guardar"}
+            <button type="submit" className="btn-primary" disabled={guardando || duplicados.length > 0}>
+              {guardando ? "Guardando…" : esNueva ? "Registrar caja" : "Guardar"}
             </button>
           </div>
         </div>

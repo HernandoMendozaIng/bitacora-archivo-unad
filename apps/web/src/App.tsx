@@ -167,7 +167,13 @@ function Tablero({ usuario, cajas, metas, datosListos, registroHoy, onUsuario }:
           companeros={equipo.todos.filter((m) => m.id !== equipo.yo?.id)}
         />
       )}
-      {vista === "historial" && <Historial cedula={usuario.cedula} cajas={cajas} />}
+      {vista === "historial" && (
+        <Historial
+          cedula={usuario.cedula}
+          cajas={cajas}
+          companeros={equipo.todos.filter((m) => m.id !== equipo.yo?.id)}
+        />
+      )}
       {vista === "informe" && <Informe usuario={usuario} cajas={cajas} metas={metas} equipo={equipo} />}
       {editandoPerfil && (
         <Perfil usuario={usuario} onCerrar={() => setEditandoPerfil(false)} onGuardado={(u) => onUsuario(u)} />
