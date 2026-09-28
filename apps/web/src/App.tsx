@@ -1,24 +1,27 @@
 import { useEffect, useState } from "react";
-import type { Caja, MetasPorAnio, RegistroDiario, Usuario } from "@bitacora/core";
+import type { Caja, Meta, RegistroDiario, Usuario } from "@bitacora/core";
 import { esSabado, hoyStr } from "@bitacora/core";
 import { Login } from "./components/Login";
 import { StatTiles } from "./components/StatTiles";
-import { AvanceAnios } from "./components/AvanceAnios";
+import { AvanceGrupos } from "./components/AvanceGrupos";
+import { Perfil } from "./components/Perfil";
 import { HoyPanel } from "./components/HoyPanel";
 import { Historial } from "./components/Historial";
 import { Informe } from "./components/Informe";
 import { cedulaGuardada, cerrarSesion, buscarUsuario } from "./lib/sesion";
 import { entrarAnonimo } from "./firebase";
-import { escucharCajas, escucharMetas, escucharRegistroHoy } from "./lib/repo";
+import { asignarIdPublico, escucharCajas, escucharMetas, escucharRegistroHoy } from "./lib/repo";
+import { nuevoIdPublico } from "./lib/firma";
+import { useEquipo } from "./lib/useEquipo";
 
 type Vista = "hoy" | "historial" | "informe";
 
 export default function App() {
   const [usuario, setUsuario] = useState<Usuario | null | "cargando">("cargando");
   const [cajas, setCajas] = useState<Caja[]>([]);
-  const [metas, setMetas] = useState<MetasPorAnio>({});
+  const [metas, setMetas] = useState<Meta[]>([]);
+  const [cargado, setCargado] = useState({ cajas: false, metas: false });
   const [registroHoy, setRegistroHoy] = useState<RegistroDiario | null>(null);
-  const [vista, setVista] = useState<Vista>("hoy");
 
   // Si ya habia una cedula guardada en este navegador, entro directo sin
   // pedirla de nuevo -el login por cedula es para identificarme una vez,
@@ -35,20 +38,67 @@ export default function App() {
       .catch(() => setUsuario(null));
   }, []);
 
+  // Me suscribo por cedula, no por el objeto usuario: asi asignarle el id
+  // publico o cambiar la tipologia no corta y reabre las escuchas.
+  const cedula = usuario && usuario !== "cargando" ? usuario.cedula : null;
   useEffect(() => {
-    if (!usuario || usuario === "cargando") return;
-    const detenerCajas = escucharCajas(usuario.cedula, setCajas);
-    const detenerRegistro = escucharRegistroHoy(usuario.cedula, setRegistroHoy);
-    const detenerMetas = escucharMetas(usuario.cedula, setMetas);
+    if (!cedula) return;
+    setCargado({ cajas: false, metas: false });
+    const detenerCajas = escucharCajas(cedula, (c) => {
+      setCajas(c);
+      setCargado((x) => ({ ...x, cajas: true }));
+    });
+    const detenerRegistro = escucharRegistroHoy(cedula, setRegistroHoy);
+    const detenerMetas = escucharMetas(cedula, (m) => {
+      setMetas(m);
+      setCargado((x) => ({ ...x, metas: true }));
+    });
     return () => {
       detenerCajas();
       detenerRegistro();
       detenerMetas();
     };
+  }, [cedula]);
+
+  // Los perfiles creados antes del directorio del equipo no tienen id
+  // publico: se lo asigno la primera vez que entran con esta version.
+  useEffect(() => {
+    if (!usuario || usuario === "cargando" || usuario.idPublico) return;
+    const idPublico = nuevoIdPublico();
+    asignarIdPublico(usuario.cedula, idPublico)
+      .then(() => setUsuario({ ...usuario, idPublico }))
+      .catch(() => {});
   }, [usuario]);
 
   if (usuario === "cargando") return <div className="cargando">Cargando…</div>;
   if (!usuario) return <Login onIngreso={setUsuario} />;
+  return (
+    <Tablero
+      usuario={usuario}
+      cajas={cajas}
+      metas={metas}
+      datosListos={cargado.cajas && cargado.metas}
+      registroHoy={registroHoy}
+      onUsuario={setUsuario}
+    />
+  );
+}
+
+interface PropsTablero {
+  usuario: Usuario;
+  cajas: Caja[];
+  metas: Meta[];
+  datosListos: boolean;
+  registroHoy: RegistroDiario | null;
+  onUsuario: (u: Usuario | null) => void;
+}
+
+// Separado de App para poder usar el hook del equipo, que necesita un
+// usuario ya cargado.
+function Tablero({ usuario, cajas, metas, datosListos, registroHoy, onUsuario }: PropsTablero) {
+  const [vista, setVista] = useState<Vista>("hoy");
+  const [editandoPerfil, setEditandoPerfil] = useState(false);
+  const equipo = useEquipo(usuario, cajas, metas, datosListos);
 
   // Ordeno primero para que, si por datos viejos quedaran dos cajas en curso,
   // siempre se tome la mas reciente y no la que Firestore devuelva primero.
@@ -75,7 +125,10 @@ export default function App() {
             <span className="nombre">{usuario.nombre}</span>
             <span className="rol">{usuario.rol}</span>
           </div>
-          <button className="btn-text btn-sm" onClick={() => { cerrarSesion(); setUsuario(null); }}>
+          <button className="btn-text btn-sm" onClick={() => setEditandoPerfil(true)}>
+            Perfil
+          </button>
+          <button className="btn-text btn-sm" onClick={() => { cerrarSesion(); onUsuario(null); }}>
             Salir
           </button>
         </div>
@@ -89,7 +142,7 @@ export default function App() {
       )}
 
       <StatTiles cajas={cajas} cajaActiva={cajaActiva} />
-      <AvanceAnios cedula={usuario.cedula} cajas={cajas} metas={metas} />
+      <AvanceGrupos cedula={usuario.cedula} cajas={cajas} metas={metas} equipo={equipo} />
 
       <nav className="tabs" role="tablist" aria-label="Secciones">
         {pestañas.map((p) => (
@@ -106,10 +159,19 @@ export default function App() {
       </nav>
 
       {vista === "hoy" && (
-        <HoyPanel usuario={usuario} cajaActiva={cajaActiva} registroHoy={registroHoy} ultimaCaja={ultimaCaja} />
+        <HoyPanel
+          usuario={usuario}
+          cajaActiva={cajaActiva}
+          registroHoy={registroHoy}
+          ultimaCaja={ultimaCaja}
+          companeros={equipo.todos.filter((m) => m.id !== equipo.yo?.id)}
+        />
       )}
       {vista === "historial" && <Historial cedula={usuario.cedula} cajas={cajas} />}
-      {vista === "informe" && <Informe usuario={usuario} cajas={cajas} metas={metas} />}
+      {vista === "informe" && <Informe usuario={usuario} cajas={cajas} metas={metas} equipo={equipo} />}
+      {editandoPerfil && (
+        <Perfil usuario={usuario} onCerrar={() => setEditandoPerfil(false)} onGuardado={(u) => onUsuario(u)} />
+      )}
     </div>
   );
 }

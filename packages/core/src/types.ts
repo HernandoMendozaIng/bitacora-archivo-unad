@@ -1,10 +1,15 @@
 // Un monitor se identifica solo con su cedula, sin clave. Es lo que me pidieron
 // que fuera rapido de usar, asi que la cedula hace las veces de usuario.
+// "rol" es la tipologia del monitor (acompañamiento estudiantil, u otra):
+// cada quien la escribe al registrarse porque no todos hacen lo mismo.
+// "idPublico" es con lo que aparece en el directorio del equipo, para que
+// los compañeros se vinculen sin ver la cedula de nadie.
 export interface Usuario {
   cedula: string;
   nombre: string;
   rol: string;
   creadoEn: string;
+  idPublico?: string;
 }
 
 export type EstadoCaja = "en_progreso" | "terminada";
@@ -21,7 +26,15 @@ export interface Caja {
   monitorCedula: string;
   anioDocumentos: number | null;
   clasificacion: string | null;
+  // Cuando un compañero ya tenia registrada una caja con el mismo numero,
+  // año y clasificacion y confirme que es la misma caja fisica, aqui queda
+  // su idPublico: asi el avance conjunto la cuenta una sola vez.
+  compartidaCon?: string | null;
 }
+
+// Lo minimo de una caja para calcular avances: sirve igual para mis cajas
+// que para las que publica un compañero.
+export type CajaBase = Pick<Caja, "numero" | "carpetas" | "fechaInicio" | "fechaFin" | "anioDocumentos" | "clasificacion">;
 
 export type AccionDia = "inicio" | "misma" | "terminada";
 
@@ -50,20 +63,45 @@ export interface ResumenPeriodo {
   totalCajas: number;
 }
 
-// Cuantas cajas de cada vigencia (año de los documentos) me asignaron.
-// No siempre lo se desde el principio: mientras no lo anote, el año
-// aparece sin porcentaje en vez de con uno inventado.
-export interface MetaAnio {
+export type Clasificacion = "ACTIVA" | "INACTIVA";
+
+// Cuantas cajas de cada vigencia (año de los documentos) y clasificacion me
+// asignaron. No siempre lo se desde el principio: mientras no lo anote, esa
+// vigencia aparece sin porcentaje en vez de con uno inventado.
+// Las metas que guarde antes de separar por clasificacion llegan con
+// clasificacion null, y la app pide completarlas.
+export interface Meta {
   anio: number;
+  clasificacion: Clasificacion | null;
   cajas: number;
 }
 
-export type MetasPorAnio = Record<number, number>;
-
-export interface AvanceAnio {
+export interface AvanceGrupo {
   anio: number;
+  clasificacion: Clasificacion;
   asignadas: number | null;
   culminadas: number;
   enCurso: number;
   porcentaje: number | null;
+}
+
+// Lo que cada monitor publica para el resto del equipo: sin cedula, solo
+// lo necesario para vincularse y armar el informe conjunto.
+export interface CajaPublica {
+  numero: string;
+  carpetas: number;
+  fechaInicio: string;
+  fechaFin: string | null;
+  anioDocumentos: number | null;
+  clasificacion: string | null;
+  compartidaCon: string | null;
+}
+
+export interface MonitorPublico {
+  id: string;
+  nombre: string;
+  tipologia: string;
+  firma: boolean;
+  metas: Meta[];
+  cajas: CajaPublica[];
 }

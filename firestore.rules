@@ -8,8 +8,10 @@ rules_version = '2';
 //
 // Encima de eso:
 // - Nadie puede LISTAR la colección de usuarios: para abrir un perfil hay que
-//   conocer la cédula exacta. Así las cédulas y nombres del equipo no quedan
-//   a la vista de cualquiera que abra la consola del navegador.
+//   conocer la cédula exacta. Así las cédulas del equipo no quedan a la vista
+//   de cualquiera que abra la consola del navegador. El directorio
+//   "monitores" sí se lista -es lo que vincula al equipo- y por eso solo
+//   lleva nombre, tipología y avance, nunca la cédula.
 // - Cada documento se valida campo por campo, para que un error de la app o
 //   una escritura a mano no deje carpetas en NaN o fechas mal formadas.
 //
@@ -36,8 +38,9 @@ service cloud.firestore {
 
     function usuarioValido(cedula) {
       let d = request.resource.data;
-      return d.keys().hasOnly(['cedula', 'nombre', 'rol', 'creadoEn', 'actualizadoEn'])
+      return d.keys().hasOnly(['cedula', 'nombre', 'rol', 'creadoEn', 'actualizadoEn', 'idPublico'])
         && d.cedula == cedula
+        && (!('idPublico' in d) || textoCorto(d.idPublico, 40))
         && textoCorto(d.nombre, 120)
         && textoCorto(d.rol, 120)
         && d.creadoEn is string;
@@ -46,7 +49,7 @@ service cloud.firestore {
     function cajaValida(cedula, numero) {
       let d = request.resource.data;
       return d.keys().hasOnly(['numero', 'carpetas', 'fechaInicio', 'fechaFin', 'estado',
-                               'monitorCedula', 'anioDocumentos', 'clasificacion'])
+                               'monitorCedula', 'anioDocumentos', 'clasificacion', 'compartidaCon'])
         && d.numero == numero
         && esEnteroPositivo(d.carpetas)
         && esFecha(d.fechaInicio)
@@ -55,7 +58,8 @@ service cloud.firestore {
         && (d.estado == 'terminada') == (d.fechaFin != null)
         && d.monitorCedula == cedula
         && (d.anioDocumentos == null || (d.anioDocumentos is int && d.anioDocumentos >= 1900))
-        && (d.clasificacion == null || d.clasificacion in ['ACTIVA', 'INACTIVA']);
+        && (d.clasificacion == null || d.clasificacion in ['ACTIVA', 'INACTIVA'])
+        && (!('compartidaCon' in d) || d.compartidaCon == null || textoCorto(d.compartidaCon, 40));
     }
 
     function registroValido(fecha) {
@@ -71,12 +75,28 @@ service cloud.firestore {
         && (!('siguienteCarpetas' in d) || esEnteroPositivo(d.siguienteCarpetas));
     }
 
-    function metaValida(anio) {
+    // Id "2021-INACTIVA". Las metas viejas (id "2021", sin clasificacion)
+    // ya no se pueden crear; solo leer y borrar al clasificarlas.
+    function metaValida(id) {
       let d = request.resource.data;
-      return d.keys().hasOnly(['anio', 'cajas'])
+      return d.keys().hasOnly(['anio', 'clasificacion', 'cajas'])
         && d.anio is int && d.anio >= 1900
-        && string(d.anio) == anio
+        && d.clasificacion in ['ACTIVA', 'INACTIVA']
+        && id == string(d.anio) + '-' + d.clasificacion
         && esEnteroPositivo(d.cajas) && d.cajas <= 10000;
+    }
+
+    // El resumen que cada monitor publica para el equipo. No lleva cedula:
+    // se identifica con un id al azar que solo conoce su propio perfil.
+    function monitorValido(id) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['id', 'nombre', 'tipologia', 'firma', 'metas', 'cajas'])
+        && d.id == id
+        && textoCorto(d.nombre, 120)
+        && textoCorto(d.tipologia, 120)
+        && d.firma is bool
+        && d.metas is list && d.metas.size() <= 100
+        && d.cajas is list && d.cajas.size() <= 3000;
     }
 
     match /usuarios/{cedula} {
@@ -93,10 +113,17 @@ service cloud.firestore {
         allow create, update: if autenticado() && registroValido(fecha);
       }
 
-      match /metas/{anio} {
+      match /metas/{id} {
         allow read, delete: if autenticado();
-        allow create, update: if autenticado() && metaValida(anio);
+        allow create, update: if autenticado() && metaValida(id);
       }
+    }
+
+    // Aqui si se permite listar: es lo que hace posible que la app vincule
+    // sola a quienes trabajan la misma vigencia. Por eso no hay cedulas.
+    match /monitores/{id} {
+      allow read: if autenticado();
+      allow create, update: if autenticado() && monitorValido(id);
     }
   }
 }

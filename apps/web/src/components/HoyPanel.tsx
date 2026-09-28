@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Caja, RegistroDiario, Usuario } from "@bitacora/core";
+import type { Caja, MonitorPublico, RegistroDiario, Usuario } from "@bitacora/core";
 import { diasEntreInclusive, formatoCorto, formatoLargo, hoyStr } from "@bitacora/core";
 import { CajaForm, type ValoresCaja } from "./CajaForm";
 import { EstadoPill } from "./EstadoPill";
@@ -16,9 +16,10 @@ interface Props {
   cajaActiva: Caja | null;
   registroHoy: RegistroDiario | null;
   ultimaCaja: Caja | null;
+  companeros: MonitorPublico[];
 }
 
-export function HoyPanel({ usuario, cajaActiva, registroHoy, ultimaCaja }: Props) {
+export function HoyPanel({ usuario, cajaActiva, registroHoy, ultimaCaja, companeros }: Props) {
   const hoy = hoyStr();
   const [mostrarSiguiente, setMostrarSiguiente] = useState(false);
   const [ocupado, setOcupado] = useState(false);
@@ -117,6 +118,7 @@ export function HoyPanel({ usuario, cajaActiva, registroHoy, ultimaCaja }: Props
               </p>
               <CajaForm
                 numeroOpcional
+                companeros={companeros}
                 textoBoton="Confirmar cierre"
                 valoresIniciales={{
                   anioDocumentos: cajaActiva.anioDocumentos,
@@ -131,6 +133,7 @@ export function HoyPanel({ usuario, cajaActiva, registroHoy, ultimaCaja }: Props
                         monitorCedula: usuario.cedula,
                         anioDocumentos: valores.anioDocumentos,
                         clasificacion: valores.clasificacion,
+                        compartidaCon: valores.compartidaCon,
                       }
                     : null;
                   await terminarCaja(usuario.cedula, cajaActiva, siguiente);
@@ -153,6 +156,7 @@ export function HoyPanel({ usuario, cajaActiva, registroHoy, ultimaCaja }: Props
       </p>
       <CajaForm
         textoBoton="Iniciar caja"
+        companeros={companeros}
         valoresIniciales={{
           anioDocumentos: ultimaCaja?.anioDocumentos ?? null,
           clasificacion: ultimaCaja?.clasificacion ?? "INACTIVA",
@@ -165,6 +169,7 @@ export function HoyPanel({ usuario, cajaActiva, registroHoy, ultimaCaja }: Props
               monitorCedula: usuario.cedula,
               anioDocumentos: valores.anioDocumentos,
               clasificacion: valores.clasificacion,
+              compartidaCon: valores.compartidaCon,
             },
             hoy,
           )

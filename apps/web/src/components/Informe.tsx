@@ -1,33 +1,41 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toJpeg, toPng } from "html-to-image";
-import type { Caja, MetasPorAnio, TipoPeriodo, Usuario } from "@bitacora/core";
+import type { Caja, Grupo, Meta, TipoPeriodo, Usuario } from "@bitacora/core";
 import {
   agruparPorPeriodo,
-  avancePorAnio,
+  avancePorGrupo,
   cajasEnProceso,
   cierrePeriodo,
+  claveGrupo,
   descripcionPeriodo,
+  enGrupo,
+  esClasificacion,
   finPeriodo,
   formatoCorto,
   hoyStr,
   inicioPeriodo,
   mesLargo,
+  nombreGrupo,
   nombrePeriodo,
   parrafoPeriodo,
   periodosConTrabajo,
   resumenPeriodo,
 } from "@bitacora/core";
+import type { useEquipo } from "../lib/useEquipo";
+import { HojaConjunta } from "./HojaConjunta";
 import "../styles/reporte.css";
 
 interface Props {
   usuario: Usuario;
   cajas: Caja[];
-  metas: MetasPorAnio;
+  metas: Meta[];
+  equipo: ReturnType<typeof useEquipo>;
 }
 
 const ANCHO_HOJA = 900;
 
 type Formato = "png" | "pdf";
+type Modo = "individual" | "conjunto";
 
 const TIPOS: { id: TipoPeriodo; texto: string }[] = [
   { id: "semanal", texto: "Semanal" },
@@ -39,12 +47,22 @@ const TIPOS: { id: TipoPeriodo; texto: string }[] = [
 // PNG, asi que la armo como si fuera a imprimirse -ancho fijo, todo visible
 // sin scroll, con el logo de la UNAD arriba para que se vea institucional.
 // Lo normal es el semanal, pero la misma hoja sale por quincena o por mes
-// cuando me piden el consolidado.
-export function Informe({ usuario, cajas, metas }: Props) {
+// cuando me piden el consolidado. Si trabajo la misma vigencia que algun
+// compañero, tambien puedo sacar el informe conjunto del grupo.
+export function Informe({ usuario, cajas, metas, equipo }: Props) {
   const hoy = hoyStr();
   const [tipo, setTipo] = useState<TipoPeriodo>("semanal");
+  const [modoElegido, setModo] = useState<Modo>("individual");
+  const modo: Modo = equipo.grupos.length ? modoElegido : "individual";
   const actual = inicioPeriodo(tipo, hoy);
-  const periodos = periodosConTrabajo(tipo, cajas, hoy);
+
+  // En el conjunto cuentan los periodos en que cualquiera del grupo trabajo
+  // cajas de esa vigencia, no solo los mios.
+  const cajasDelModo =
+    modo === "individual"
+      ? cajas
+      : equipo.grupos.flatMap((g) => g.miembros.flatMap((m) => m.cajas.filter((c) => enGrupo(c, g))));
+  const periodos = periodosConTrabajo(tipo, cajasDelModo, hoy);
   const [elegido, setElegido] = useState<string | null>(null);
   const hojaRef = useRef<HTMLDivElement>(null);
   const [descargando, setDescargando] = useState<Formato | null>(null);
@@ -69,21 +87,8 @@ export function Informe({ usuario, cajas, metas }: Props) {
     );
   }
 
-  const terminadas = [...(agruparPorPeriodo(tipo, cajas).get(desde) ?? [])].sort((a, b) =>
-    (a.fechaFin ?? "").localeCompare(b.fechaFin ?? "") || Number(a.numero) - Number(b.numero),
-  );
-  const resumen = resumenPeriodo(tipo, desde, terminadas);
-  const enProceso = cajasEnProceso(tipo, desde, cajas);
   const esPeriodoActual = desde === actual;
   const nombre = nombrePeriodo(tipo);
-
-  // El avance solo de las vigencias que se tocaron en este periodo, y con
-  // lo que estaba culminado a su cierre -no con lo de hoy.
-  const aniosDelPeriodo = [
-    ...new Set([...terminadas, ...enProceso].map((c) => c.anioDocumentos).filter((a): a is number => a !== null)),
-  ].sort((a, b) => a - b);
-  const avance = avancePorAnio(cajas, metas, aniosDelPeriodo, cierrePeriodo(tipo, desde));
-  const parrafo = parrafoPeriodo(resumen, enProceso, esPeriodoActual, avance);
 
   // La misma captura sirve para los dos formatos: el PNG es lo que mando
   // por chat, y el PDF es esa imagen puesta en una hoja carta para
@@ -94,7 +99,8 @@ export function Informe({ usuario, cajas, metas }: Props) {
     setError("");
     try {
       const dataUrl = await capturarHoja(hojaRef.current, formato);
-      const base = `informe-${tipo}-${nombreArchivo(usuario.nombre)}-${resumen.desde}`;
+      const prefijo = modo === "conjunto" ? "informe-conjunto" : "informe";
+      const base = `${prefijo}-${tipo}-${nombreArchivo(usuario.nombre)}-${desde}`;
       if (formato === "png") {
         guardarArchivo(dataUrl, `${base}.png`);
       } else {
@@ -110,19 +116,42 @@ export function Informe({ usuario, cajas, metas }: Props) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div className="tabs tipo-informe" role="radiogroup" aria-label="Tipo de informe">
-        {TIPOS.map((t) => (
-          <button
-            key={t.id}
-            role="radio"
-            className="tab"
-            aria-checked={tipo === t.id}
-            onClick={() => { setTipo(t.id); setElegido(null); }}
-          >
-            {t.texto}
-          </button>
-        ))}
+      <div className="informe-controles">
+        {equipo.grupos.length > 0 && (
+          <div className="tabs" role="radiogroup" aria-label="Alcance del informe">
+            {(["individual", "conjunto"] as Modo[]).map((m) => (
+              <button
+                key={m}
+                role="radio"
+                className="tab"
+                aria-checked={modo === m}
+                onClick={() => { setModo(m); setElegido(null); }}
+              >
+                {m === "individual" ? "Individual" : "Conjunto"}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="tabs" role="radiogroup" aria-label="Tipo de informe">
+          {TIPOS.map((t) => (
+            <button
+              key={t.id}
+              role="radio"
+              className="tab"
+              aria-checked={tipo === t.id}
+              onClick={() => { setTipo(t.id); setElegido(null); }}
+            >
+              {t.texto}
+            </button>
+          ))}
+        </div>
       </div>
+      {modo === "conjunto" && (
+        <p className="hint" style={{ margin: 0 }}>
+          Incluye a los compañeros que trabajan tu misma vigencia y clasificación:{" "}
+          {equipo.grupos.map((g) => nombreGrupo(g)).join(", ")}.
+        </p>
+      )}
       <div className="informe-barra">
         <div className="field">
           <label htmlFor="periodo">{mayuscula(nombre)}</label>
@@ -173,7 +202,9 @@ export function Informe({ usuario, cajas, metas }: Props) {
             <div className="reporte-encabezado">
               <img className="reporte-logo" src={logo} alt="UNAD" />
               <div className="reporte-titulo">
-                <div className="etiqueta">Informe {tipo} de archivo</div>
+                <div className="etiqueta">
+                  Informe {modo === "conjunto" ? `conjunto ${tipo}` : tipo} de archivo
+                </div>
                 <h1>Bitácora de Cajas</h1>
                 <div className="rango">
                   {mayuscula(descripcionPeriodo(tipo, desde, false))}
@@ -182,131 +213,194 @@ export function Informe({ usuario, cajas, metas }: Props) {
               </div>
             </div>
 
-            <div className="reporte-monitor">
-              <div className="campo">
-                <span className="k">Monitor</span>
-                <span className="v">{usuario.nombre}</span>
-              </div>
-              <div className="campo">
-                <span className="k">Rol</span>
-                <span className="v">{usuario.rol}</span>
-              </div>
-            </div>
-
-            <div className="reporte-seccion">
-              <h2>Resumen de actividades</h2>
-              <p className="reporte-parrafo">{parrafo}</p>
-            </div>
-
-            <div className="reporte-seccion">
-              <h2>Detalle de cajas</h2>
-              {terminadas.length > 0 || enProceso.length > 0 ? (
-                <table className="reporte-tabla">
-                  <thead>
-                    <tr>
-                      <th>Caja</th>
-                      <th className="der">Carpetas</th>
-                      <th>Inicio</th>
-                      <th>Fin</th>
-                      <th className="der">Año doc.</th>
-                      <th>Clasificación</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {terminadas.map((caja) => (
-                      <tr key={caja.numero}>
-                        <td>{caja.numero}</td>
-                        <td className="der">{caja.carpetas}</td>
-                        <td>{formatoCorto(caja.fechaInicio)}</td>
-                        <td>{caja.fechaFin ? formatoCorto(caja.fechaFin) : "—"}</td>
-                        <td className="der">{caja.anioDocumentos ?? "—"}</td>
-                        <td className="texto">{textoClasificacion(caja.clasificacion)}</td>
-                      </tr>
-                    ))}
-                    {enProceso.map((caja) => (
-                      <tr key={caja.numero} className="en-proceso">
-                        <td>{caja.numero}</td>
-                        <td className="der">{caja.carpetas}</td>
-                        <td>{formatoCorto(caja.fechaInicio)}</td>
-                        <td className="texto">En proceso</td>
-                        <td className="der">{caja.anioDocumentos ?? "—"}</td>
-                        <td className="texto">{textoClasificacion(caja.clasificacion)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <div className="reporte-vacio">Sin cajas registradas en {tipo === "mensual" ? "este mes" : `esta ${nombre}`}.</div>
-              )}
-            </div>
-
-            {avance.length > 0 && (
-              <div className="reporte-seccion">
-                <h2>Avance por vigencia</h2>
-                <table className="reporte-tabla">
-                  <thead>
-                    <tr>
-                      <th>Vigencia</th>
-                      <th className="der">Cajas asignadas</th>
-                      <th className="der">Culminadas en {tipo === "mensual" ? "el" : "la"} {nombre}</th>
-                      <th className="der">Culminadas a la fecha</th>
-                      <th>Avance</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {avance.map((a) => (
-                      <tr key={a.anio}>
-                        <td>{a.anio}</td>
-                        <td className="der">{a.asignadas ?? "—"}</td>
-                        <td className="der">{terminadas.filter((c) => c.anioDocumentos === a.anio).length}</td>
-                        <td className="der">{a.culminadas}</td>
-                        {a.porcentaje !== null ? (
-                          <td>
-                            <span className="barra-mini">
-                              <span style={{ width: `${Math.min(100, a.porcentaje)}%` }} />
-                            </span>
-                            {a.porcentaje} %
-                          </td>
-                        ) : (
-                          <td className="sin-meta">Total asignado sin definir</td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+            {modo === "individual" ? (
+              <HojaIndividual
+                usuario={usuario}
+                cajas={cajas}
+                metas={metas}
+                tipo={tipo}
+                desde={desde}
+                esPeriodoActual={esPeriodoActual}
+              />
+            ) : (
+              <HojaConjunta grupos={equipo.grupos} tipo={tipo} desde={desde} />
             )}
 
-            <div className="reporte-totales">
-              <div className="t principal">
-                <span className="k">Carpetas culminadas</span>
-                <span className="v">{resumen.totalCarpetas}</span>
-              </div>
-              <div className="t">
-                <span className="k">Cajas culminadas</span>
-                <span className="v">{resumen.totalCajas}</span>
-              </div>
-              <div className="t">
-                <span className="k">En proceso</span>
-                <span className="v chico">
-                  {enProceso.length
-                    ? enProceso.map((c) => `Caja ${c.numero} · ${c.carpetas} carp.`).join(", ")
-                    : "Ninguna"}
-                </span>
-              </div>
-            </div>
-
             <div className="reporte-firma">
-              <div className="bloque">
-                <img src={firma} alt="" />
-                <div className="linea">{usuario.nombre}</div>
-                <div className="cargo">{usuario.rol}</div>
-              </div>
+              {(modo === "individual"
+                ? [{ nombre: usuario.nombre, tipologia: usuario.rol, firma: equipo.firma }]
+                : firmantes(equipo.grupos)
+              ).map((f) => (
+                <div className="bloque" key={f.nombre}>
+                  {f.firma ? <img src={firma} alt="" /> : <div className="sin-firma" />}
+                  <div className="linea">{f.nombre}</div>
+                  <div className="cargo">{f.tipologia}</div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+// Todos los que aparecen en el informe conjunto, sin repetir. Solo quien
+// tiene firma registrada la lleva; el resto va con nombre y tipologia.
+function firmantes(grupos: ReturnType<typeof useEquipo>["grupos"]) {
+  const vistos = new Map<string, { nombre: string; tipologia: string; firma: boolean }>();
+  for (const g of grupos) {
+    for (const m of g.miembros) vistos.set(m.id, { nombre: m.nombre, tipologia: m.tipologia, firma: m.firma });
+  }
+  return [...vistos.values()];
+}
+
+interface PropsHoja {
+  usuario: Usuario;
+  cajas: Caja[];
+  metas: Meta[];
+  tipo: TipoPeriodo;
+  desde: string;
+  esPeriodoActual: boolean;
+}
+
+function HojaIndividual({ usuario, cajas, metas, tipo, desde, esPeriodoActual }: PropsHoja) {
+  const terminadas = [...(agruparPorPeriodo(tipo, cajas).get(desde) ?? [])].sort((a, b) =>
+    (a.fechaFin ?? "").localeCompare(b.fechaFin ?? "") || Number(a.numero) - Number(b.numero),
+  );
+  const resumen = resumenPeriodo(tipo, desde, terminadas);
+  const enProceso = cajasEnProceso(tipo, desde, cajas);
+  const nombre = nombrePeriodo(tipo);
+
+  // El avance solo de los grupos que se tocaron en este periodo, y con lo
+  // que estaba culminado a su cierre -no con lo de hoy.
+  const grupos = new Map<string, Grupo>();
+  for (const c of [...terminadas, ...enProceso]) {
+    if (c.anioDocumentos !== null && esClasificacion(c.clasificacion)) {
+      const g = { anio: c.anioDocumentos, clasificacion: c.clasificacion };
+      grupos.set(claveGrupo(g), g);
+    }
+  }
+  const delPeriodo = [...grupos.values()].sort((a, b) => a.anio - b.anio || a.clasificacion.localeCompare(b.clasificacion));
+  const avance = avancePorGrupo(cajas, metas, delPeriodo, cierrePeriodo(tipo, desde));
+  const parrafo = parrafoPeriodo(resumen, enProceso, esPeriodoActual, avance);
+
+  return (
+    <>
+      <div className="reporte-monitor">
+        <div className="campo">
+          <span className="k">Monitor</span>
+          <span className="v">{usuario.nombre}</span>
+        </div>
+        <div className="campo">
+          <span className="k">Tipología</span>
+          <span className="v">{usuario.rol}</span>
+        </div>
+      </div>
+
+      <div className="reporte-seccion">
+        <h2>Resumen de actividades</h2>
+        <p className="reporte-parrafo">{parrafo}</p>
+      </div>
+
+      <div className="reporte-seccion">
+        <h2>Detalle de cajas</h2>
+        {terminadas.length > 0 || enProceso.length > 0 ? (
+          <table className="reporte-tabla">
+            <thead>
+              <tr>
+                <th>Caja</th>
+                <th className="der">Carpetas</th>
+                <th>Inicio</th>
+                <th>Fin</th>
+                <th className="der">Año doc.</th>
+                <th>Clasificación</th>
+              </tr>
+            </thead>
+            <tbody>
+              {terminadas.map((caja) => (
+                <tr key={caja.numero}>
+                  <td>{caja.numero}</td>
+                  <td className="der">{caja.carpetas}</td>
+                  <td>{formatoCorto(caja.fechaInicio)}</td>
+                  <td>{caja.fechaFin ? formatoCorto(caja.fechaFin) : "—"}</td>
+                  <td className="der">{caja.anioDocumentos ?? "—"}</td>
+                  <td className="texto">{textoClasificacion(caja.clasificacion)}</td>
+                </tr>
+              ))}
+              {enProceso.map((caja) => (
+                <tr key={caja.numero} className="en-proceso">
+                  <td>{caja.numero}</td>
+                  <td className="der">{caja.carpetas}</td>
+                  <td>{formatoCorto(caja.fechaInicio)}</td>
+                  <td className="texto">En proceso</td>
+                  <td className="der">{caja.anioDocumentos ?? "—"}</td>
+                  <td className="texto">{textoClasificacion(caja.clasificacion)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <div className="reporte-vacio">Sin cajas registradas en {tipo === "mensual" ? "este mes" : `esta ${nombre}`}.</div>
+        )}
+      </div>
+
+      {avance.length > 0 && (
+        <div className="reporte-seccion">
+          <h2>Avance por vigencia</h2>
+          <table className="reporte-tabla">
+            <thead>
+              <tr>
+                <th>Vigencia</th>
+                <th className="der">Cajas asignadas</th>
+                <th className="der">Culminadas en {tipo === "mensual" ? "el" : "la"} {nombre}</th>
+                <th className="der">Culminadas a la fecha</th>
+                <th>Avance</th>
+              </tr>
+            </thead>
+            <tbody>
+              {avance.map((a) => (
+                <tr key={claveGrupo(a)}>
+                  <td>{nombreGrupo(a)}</td>
+                  <td className="der">{a.asignadas ?? "—"}</td>
+                  <td className="der">{terminadas.filter((c) => enGrupo(c, a)).length}</td>
+                  <td className="der">{a.culminadas}</td>
+                  {a.porcentaje !== null ? (
+                    <td>
+                      <span className="barra-mini">
+                        <span style={{ width: `${Math.min(100, a.porcentaje)}%` }} />
+                      </span>
+                      {a.porcentaje} %
+                    </td>
+                  ) : (
+                    <td className="sin-meta">Total asignado sin definir</td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="reporte-totales">
+        <div className="t principal">
+          <span className="k">Carpetas culminadas</span>
+          <span className="v">{resumen.totalCarpetas}</span>
+        </div>
+        <div className="t">
+          <span className="k">Cajas culminadas</span>
+          <span className="v">{resumen.totalCajas}</span>
+        </div>
+        <div className="t">
+          <span className="k">En proceso</span>
+          <span className="v chico">
+            {enProceso.length
+              ? enProceso.map((c) => `Caja ${c.numero} · ${c.carpetas} carp.`).join(", ")
+              : "Ninguna"}
+          </span>
+        </div>
+      </div>
+    </>
   );
 }
 

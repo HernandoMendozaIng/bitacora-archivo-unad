@@ -1,6 +1,7 @@
 import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import type { Usuario } from "@bitacora/core";
 import { db, entrarAnonimo } from "../firebase";
+import { nuevoIdPublico } from "./firma";
 
 const LLAVE_LOCAL = "bitacora.cedula";
 
@@ -25,13 +26,16 @@ export async function buscarUsuario(cedula: string): Promise<Usuario | null> {
 // La primera vez que alguien entra con una cedula que no existe, le creamos
 // el perfil ahi mismo -sin formularios aparte ni que alguien mas lo de
 // de alta. Asi cualquier compañero se suma a su propio ritmo.
-export async function crearPerfil(cedula: string, nombre: string): Promise<Usuario> {
+export const TIPOLOGIA_POR_DEFECTO = "Monitor de acompañamiento estudiantil";
+
+export async function crearPerfil(cedula: string, nombre: string, tipologia: string): Promise<Usuario> {
   await entrarAnonimo();
   const usuario: Usuario = {
     cedula,
     nombre,
-    rol: "Monitor de acompañamiento estudiantil",
+    rol: tipologia || TIPOLOGIA_POR_DEFECTO,
     creadoEn: new Date().toISOString(),
+    idPublico: nuevoIdPublico(),
   };
   await setDoc(doc(db, "usuarios", cedula), { ...usuario, actualizadoEn: serverTimestamp() });
   guardarSesion(cedula);

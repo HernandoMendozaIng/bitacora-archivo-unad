@@ -1,4 +1,4 @@
-import type { AvanceAnio, Caja, MetasPorAnio, ResumenPeriodo, TipoPeriodo } from "./types";
+import type { AvanceGrupo, Caja, CajaBase, Clasificacion, Meta, ResumenPeriodo, TipoPeriodo } from "./types";
 import { cierrePeriodo, descripcionPeriodo, finPeriodo, inicioPeriodo, nombrePeriodo, siguientePeriodo } from "./periodo";
 
 // Una caja cuenta completa para el periodo en que la termino, no se reparte
@@ -39,7 +39,7 @@ export function totalesHistoricos(cajas: Caja[]) {
 // abierta, aunque no se cerrara ninguna. El informe solo deja navegar por
 // estos -no tiene sentido mandarle al director una hoja en blanco.
 // Devuelve el primer dia de cada uno, del mas reciente al mas viejo.
-export function periodosConTrabajo(tipo: TipoPeriodo, cajas: Caja[], hoy: string): string[] {
+export function periodosConTrabajo(tipo: TipoPeriodo, cajas: CajaBase[], hoy: string): string[] {
   const periodos = new Set<string>();
   for (const caja of cajas) {
     if (caja.fechaInicio > hoy) continue;
@@ -53,51 +53,89 @@ export function periodosConTrabajo(tipo: TipoPeriodo, cajas: Caja[], hoy: string
 
 // Cajas que seguian abiertas al terminar el periodo: se trabajaron en el
 // pero se reportan completas en el periodo en que se cierren.
-export function cajasEnProceso(tipo: TipoPeriodo, desde: string, cajas: Caja[]): Caja[] {
+export function cajasEnProceso<T extends CajaBase>(tipo: TipoPeriodo, desde: string, cajas: T[]): T[] {
   const cierre = cierrePeriodo(tipo, desde);
   return cajas
     .filter((c) => c.fechaInicio <= cierre && (!c.fechaFin || c.fechaFin > cierre))
     .sort((a, b) => Number(a.numero) - Number(b.numero));
 }
 
-// Las vigencias (año de los documentos) en las que he trabajado, de la mas
-// nueva a la mas vieja. Las cajas sin año no cuentan para ninguna.
-export function aniosTrabajados(cajas: Caja[]): number[] {
-  const anios = new Set(cajas.map((c) => c.anioDocumentos).filter((a): a is number => a !== null));
-  return [...anios].sort((a, b) => b - a);
+export interface Grupo {
+  anio: number;
+  clasificacion: Clasificacion;
 }
 
-// Cuantas cajas de cada vigencia llevo culminadas frente a las que me
-// asignaron. Con "hasta" cuento solo lo que estaba cerrado a esa fecha,
-// para que un informe viejo muestre el avance que habia en ese momento.
+export function esClasificacion(c: string | null | undefined): c is Clasificacion {
+  return c === "ACTIVA" || c === "INACTIVA";
+}
+
+export function claveGrupo(g: Grupo): string {
+  return `${g.anio}-${g.clasificacion}`;
+}
+
+export function enGrupo(c: CajaBase, g: Grupo): boolean {
+  return c.anioDocumentos === g.anio && c.clasificacion === g.clasificacion;
+}
+
+// "2021 · Inactiva"
+export function nombreGrupo(g: Grupo): string {
+  return `${g.anio} · ${g.clasificacion === "ACTIVA" ? "Activa" : "Inactiva"}`;
+}
+
+// Los grupos (vigencia + clasificacion) en los que trabajo: los de mis
+// cajas y los de mis metas, aunque todavia no haya abierto caja de alguno.
+// Del año mas nuevo al mas viejo. Las cajas sin año no cuentan para ninguno.
+export function gruposTrabajados(cajas: CajaBase[], metas: Meta[] = []): Grupo[] {
+  const grupos = new Map<string, Grupo>();
+  const agregar = (anio: number | null, clasificacion: string | null) => {
+    if (anio === null || !esClasificacion(clasificacion)) return;
+    const g = { anio, clasificacion };
+    grupos.set(claveGrupo(g), g);
+  };
+  for (const c of cajas) agregar(c.anioDocumentos, c.clasificacion);
+  for (const m of metas) agregar(m.anio, m.clasificacion);
+  return [...grupos.values()].sort((a, b) => b.anio - a.anio || a.clasificacion.localeCompare(b.clasificacion));
+}
+
+export function metaDe(metas: Meta[], g: Grupo): number | null {
+  return metas.find((m) => m.anio === g.anio && m.clasificacion === g.clasificacion)?.cajas ?? null;
+}
+
 // El porcentaje se redondea hacia abajo: 12 de 13 es 92 %, y no quiero que
 // 99,6 % se lea como 100 % cuando todavia falta una caja.
-export function avancePorAnio(
-  cajas: Caja[],
-  metas: MetasPorAnio,
-  anios: number[] = aniosTrabajados(cajas),
+export function porcentaje(culminadas: number, asignadas: number | null): number | null {
+  return asignadas ? Math.floor((culminadas / asignadas) * 100) : null;
+}
+
+// Cuantas cajas de cada grupo llevo culminadas frente a las que me
+// asignaron. Con "hasta" cuento solo lo que estaba cerrado a esa fecha,
+// para que un informe viejo muestre el avance que habia en ese momento.
+export function avancePorGrupo(
+  cajas: CajaBase[],
+  metas: Meta[],
+  grupos: Grupo[] = gruposTrabajados(cajas, metas),
   hasta = "9999-12-31",
-): AvanceAnio[] {
-  return anios.map((anio) => {
-    const delAnio = cajas.filter((c) => c.anioDocumentos === anio && c.fechaInicio <= hasta);
-    const culminadas = delAnio.filter((c) => c.fechaFin && c.fechaFin <= hasta).length;
-    const asignadas = metas[anio] ?? null;
+): AvanceGrupo[] {
+  return grupos.map((g) => {
+    const delGrupo = cajas.filter((c) => enGrupo(c, g) && c.fechaInicio <= hasta);
+    const culminadas = delGrupo.filter((c) => c.fechaFin && c.fechaFin <= hasta).length;
+    const asignadas = metaDe(metas, g);
     return {
-      anio,
+      ...g,
       asignadas,
       culminadas,
-      enCurso: delAnio.length - culminadas,
-      porcentaje: asignadas ? Math.floor((culminadas / asignadas) * 100) : null,
+      enCurso: delGrupo.length - culminadas,
+      porcentaje: porcentaje(culminadas, asignadas),
     };
   });
 }
 
-function listaNatural(items: string[]): string {
+export function listaNatural(items: string[]): string {
   if (items.length <= 1) return items.join("");
   return `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`;
 }
 
-function plural(n: number, uno: string, varios: string): string {
+export function plural(n: number, uno: string, varios: string): string {
   return n === 1 ? uno : varios;
 }
 
@@ -108,7 +146,7 @@ export function parrafoPeriodo(
   resumen: ResumenPeriodo,
   enProceso: Caja[],
   esPeriodoActual: boolean,
-  avance: AvanceAnio[] = [],
+  avance: AvanceGrupo[] = [],
 ): string {
   const periodo = descripcionPeriodo(resumen.tipo, resumen.desde);
   const nombre = nombrePeriodo(resumen.tipo);
@@ -164,20 +202,24 @@ export function parrafoPeriodo(
   // las demas salen en la tabla como "sin definir".
   const conMeta = avance.filter((a) => a.asignadas !== null);
   if (conMeta.length) {
-    // "de la vigencia 2021 se han culminado 12 de las 13 cajas asignadas
-    // (92 %) y de la vigencia 2022, 3 de las 10 (30 %)"
+    // "de la vigencia 2021 (inactivos) se han culminado 12 de las 13 cajas
+    // asignadas (92 %) y de la vigencia 2022 (activos), 3 de las 10 (30 %)"
     const [primera, ...resto] = conMeta.map((a) => ({ ...a, asignadas: a.asignadas! }));
     const cuenta = (culminadas: number, asignadas: number) =>
       asignadas === 1 ? `${culminadas} de 1` : `${culminadas} de las ${asignadas}`;
     const frases = [
-      `de la vigencia ${primera.anio} se ${plural(primera.culminadas, "ha", "han")} culminado ` +
+      `de la vigencia ${vigencia(primera)} se ${plural(primera.culminadas, "ha", "han")} culminado ` +
         `${cuenta(primera.culminadas, primera.asignadas)} ${plural(primera.asignadas, "caja asignada", "cajas asignadas")} (${primera.porcentaje} %)`,
-      ...resto.map((a) => `de la vigencia ${a.anio}, ${cuenta(a.culminadas, a.asignadas)} (${a.porcentaje} %)`),
+      ...resto.map((a) => `de la vigencia ${vigencia(a)}, ${cuenta(a.culminadas, a.asignadas)} (${a.porcentaje} %)`),
     ];
     partes.push(`En cuanto al avance por vigencia, ${listaNatural(frases)}.`);
   }
 
   return partes.join(" ");
+}
+
+function vigencia(g: Grupo) {
+  return `${g.anio} (${g.clasificacion === "ACTIVA" ? "activos" : "inactivos"})`;
 }
 
 // Orden del historial: la caja en curso siempre arriba, y despues las

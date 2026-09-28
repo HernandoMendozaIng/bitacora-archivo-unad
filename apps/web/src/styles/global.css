@@ -176,14 +176,26 @@ h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
   display: flex; flex-direction: column; gap: 8px;
   background: var(--progress-tint); border-radius: var(--radius-sm); padding: 12px 14px;
 }
-.avance-pregunta label { font-size: 14px; font-weight: 600; }
+.avance-pregunta label, .avance-pregunta .titulo-pregunta { font-size: 14px; font-weight: 600; }
 .avance-control { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.avance-control input {
+.avance-control input, .avance-control select {
   font-family: inherit; font-size: 16px; width: 110px;
   background: var(--surface); color: var(--ink);
   border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 7px 10px;
 }
-.avance-control input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); }
+.avance-control select { width: auto; }
+.avance-control input:focus, .avance-control select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); }
+
+.avance-equipo {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px;
+  font-size: 13px; color: var(--ink-soft);
+}
+.avance-equipo .k { font-size: 12px; color: var(--ink-faint); font-weight: 500; }
+.avance-equipo .companero {
+  background: var(--accent-tint); color: var(--ink); border-radius: 999px;
+  padding: 2px 10px; font-weight: 600;
+}
+.avance-equipo .companero .dato { font-weight: 400; color: var(--ink-soft); }
 
 /* ---------- Pestañas ---------- */
 
@@ -305,6 +317,13 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   box-shadow: 0 0 0 3px var(--accent-tint);
 }
 
+.alerta-duplicado {
+  display: flex; flex-direction: column; gap: 10px;
+  background: var(--progress-tint); border-left: 3px solid var(--progress);
+  border-radius: var(--radius-sm); padding: 12px 14px; font-size: 14px;
+}
+.alerta-duplicado p { margin: 0; }
+
 /* ---------- Historial ---------- */
 
 .tabla-card { padding: 0; overflow: hidden; }
@@ -370,6 +389,8 @@ dialog.modal::backdrop { background: rgba(10, 18, 30, 0.5); backdrop-filter: blu
 
 /* ---------- Informe (pantalla) ---------- */
 
+.informe-controles { display: flex; gap: 10px; flex-wrap: wrap; }
+
 .informe-barra {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
 }
@@ -414,12 +435,13 @@ dialog.modal::backdrop { background: rgba(10, 18, 30, 0.5); backdrop-filter: blu
   .tabs { display: grid; grid-template-columns: repeat(3, 1fr); align-self: stretch; }
   .tab { padding: 8px 6px; font-size: 13px; white-space: normal; }
   .usuario-chip { width: 100%; }
-  .usuario-chip .btn-text { margin-left: auto; }
+  .usuario-chip .btn-text:first-of-type { margin-left: auto; }
   .stats { grid-template-columns: 1fr 1fr; }
   .stats .stat:last-child { grid-column: 1 / -1; }
   .metas { grid-template-columns: 1fr 1fr; }
   .card { padding: 20px; }
   .form-grid { grid-template-columns: 1fr; }
+  .informe-controles .tabs { flex: 1 1 100%; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; }
   .informe-barra .descargas { margin-left: 0; width: 100%; }
   .informe-barra .descargas button { flex: 1; }
   .informe-marco { padding: 10px; }

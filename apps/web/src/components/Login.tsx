@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Usuario } from "@bitacora/core";
-import { buscarUsuario, crearPerfil, iniciarSesion } from "../lib/sesion";
+import { TIPOLOGIA_POR_DEFECTO, crearPerfil, iniciarSesion } from "../lib/sesion";
 
 interface Props {
   onIngreso: (usuario: Usuario) => void;
@@ -12,6 +12,7 @@ interface Props {
 export function Login({ onIngreso }: Props) {
   const [cedula, setCedula] = useState("");
   const [nombre, setNombre] = useState("");
+  const [tipologia, setTipologia] = useState(TIPOLOGIA_POR_DEFECTO);
   const [pidiendoNombre, setPidiendoNombre] = useState(false);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
@@ -25,7 +26,7 @@ export function Login({ onIngreso }: Props) {
     try {
       if (pidiendoNombre) {
         if (!nombre.trim()) return;
-        const usuario = await crearPerfil(cedulaLimpia, nombre.trim());
+        const usuario = await crearPerfil(cedulaLimpia, nombre.trim(), tipologia.trim());
         onIngreso(usuario);
         return;
       }
@@ -80,6 +81,19 @@ export function Login({ onIngreso }: Props) {
                 autoFocus
                 required
               />
+            </div>
+          )}
+          {pidiendoNombre && (
+            <div className="field">
+              <label htmlFor="tipologia">Tipología de monitor</label>
+              <input
+                id="tipologia"
+                value={tipologia}
+                onChange={(e) => setTipologia(e.target.value)}
+                maxLength={120}
+                required
+              />
+              <span className="hint">Cámbiala si tu monitoría no es de acompañamiento estudiantil.</span>
             </div>
           )}
           {error && <div className="error-msg">{error}</div>}

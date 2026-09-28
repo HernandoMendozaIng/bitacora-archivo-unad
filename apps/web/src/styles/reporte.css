@@ -78,8 +78,40 @@
 .reporte-totales .v { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.15; }
 .reporte-totales .v.chico { font-size: 17px; padding-top: 8px; }
 
-.reporte-firma { display: flex; justify-content: flex-end; }
-.reporte-firma .bloque { width: 280px; text-align: center; }
+.reporte-firma { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 28px 28px; }
+.reporte-firma .bloque { width: 240px; text-align: center; }
 .reporte-firma img { height: 76px; display: block; margin: 0 auto -6px; }
+.reporte-firma .sin-firma { height: 70px; }
+
+/* Grafica del informe conjunto: una barra por monitor contra su propia
+   meta y, debajo, la conjunta apilada con lo que aporta cada uno. Barras
+   delgadas con punta redondeada y 2px de blanco entre segmentos. */
+.grafica-equipo {
+  display: flex; flex-direction: column; gap: 10px;
+  margin: 16px 0 16px; padding: 16px 18px; background: #f7f9fc; border-radius: 8px;
+}
+.grafica-equipo .fila {
+  display: grid; grid-template-columns: 190px 1fr 170px; align-items: center; gap: 14px;
+}
+.grafica-equipo .quien {
+  display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; color: #122036;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.grafica-equipo .muestra { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.grafica-equipo .pista {
+  display: flex; gap: 2px; height: 14px; background: #e3e9f1; border-radius: 0 4px 4px 0; overflow: hidden;
+}
+.grafica-equipo .relleno, .grafica-equipo .segmento { height: 100%; }
+.grafica-equipo .relleno { border-radius: 0 4px 4px 0; }
+.grafica-equipo .segmento:last-child { border-radius: 0 4px 4px 0; }
+.grafica-equipo .cifra { font-size: 13px; color: #46566e; font-variant-numeric: tabular-nums; }
+.grafica-equipo .cifra strong { color: #122036; }
+.grafica-equipo .cifra em { color: #8a5b00; }
+.grafica-equipo .fila.conjunto {
+  padding-top: 10px; margin-top: 2px; border-top: 1px solid #dce3ec;
+}
+.grafica-equipo .fila.conjunto .quien { text-transform: uppercase; font-size: 11.5px; letter-spacing: 0.08em; color: #1d4f91; }
+.grafica-equipo .fila.conjunto .pista { height: 20px; }
+.reporte-tabla .cajas-periodo { color: #75839a; font-size: 12.5px; }
 .reporte-firma .linea { border-top: 1px solid #46566e; padding-top: 6px; font-weight: 600; font-size: 14px; }
 .reporte-firma .cargo { font-size: 12px; color: #46566e; }

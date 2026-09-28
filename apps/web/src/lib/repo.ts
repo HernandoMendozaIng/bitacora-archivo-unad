@@ -9,7 +9,7 @@ import {
   writeBatch,
   type Unsubscribe,
 } from "firebase/firestore";
-import type { Caja, MetaAnio, MetasPorAnio, RegistroDiario } from "@bitacora/core";
+import type { Caja, Clasificacion, Meta, MonitorPublico, RegistroDiario } from "@bitacora/core";
 import { hoyStr } from "@bitacora/core";
 import { db } from "../firebase";
 
@@ -28,8 +28,16 @@ function registroDoc(cedula: string, fecha: string) {
 function metasCol(cedula: string) {
   return collection(db, "usuarios", cedula, "metas");
 }
-function metaDoc(cedula: string, anio: number) {
-  return doc(db, "usuarios", cedula, "metas", String(anio));
+// Id "2021-INACTIVA". Las metas que guarde antes de separar por
+// clasificacion tienen id "2021" y no traen el campo.
+function idMeta(meta: Pick<Meta, "anio" | "clasificacion">) {
+  return meta.clasificacion ? `${meta.anio}-${meta.clasificacion}` : String(meta.anio);
+}
+function metaDoc(cedula: string, meta: Pick<Meta, "anio" | "clasificacion">) {
+  return doc(db, "usuarios", cedula, "metas", idMeta(meta));
+}
+function monitorDoc(id: string) {
+  return doc(db, "monitores", id);
 }
 
 // El numero de caja es el id del documento, asi que registrar otra vez un
@@ -62,27 +70,51 @@ export function escucharRegistroHoy(
 
 export function escucharMetas(
   cedula: string,
-  onCambio: (metas: MetasPorAnio) => void,
+  onCambio: (metas: Meta[]) => void,
 ): Unsubscribe {
   return onSnapshot(metasCol(cedula), (snap) => {
-    const metas: MetasPorAnio = {};
-    for (const d of snap.docs) {
-      const meta = d.data() as MetaAnio;
-      metas[meta.anio] = meta.cajas;
-    }
-    onCambio(metas);
+    onCambio(
+      snap.docs.map((d) => {
+        const m = d.data() as Partial<Meta> & { anio: number; cajas: number };
+        return { anio: m.anio, cajas: m.cajas, clasificacion: m.clasificacion ?? null };
+      }),
+    );
   });
 }
 
-// Una meta por vigencia, con el año como id: volver a guardarla la
-// corrige, y borrarla deja el año otra vez "sin definir".
-export async function guardarMeta(cedula: string, anio: number, cajas: number) {
-  const meta: MetaAnio = { anio, cajas };
-  await setDoc(metaDoc(cedula, anio), meta);
+// Una meta por vigencia y clasificacion: volver a guardarla la corrige, y
+// borrarla deja ese grupo otra vez "sin definir". Si venia de una meta
+// vieja sin clasificacion, la vieja se borra en el mismo paso.
+export async function guardarMeta(cedula: string, meta: Meta & { clasificacion: Clasificacion }, reemplaza?: Meta) {
+  const batch = writeBatch(db);
+  batch.set(metaDoc(cedula, meta), meta);
+  if (reemplaza && idMeta(reemplaza) !== idMeta(meta)) batch.delete(metaDoc(cedula, reemplaza));
+  await batch.commit();
 }
 
-export async function borrarMeta(cedula: string, anio: number) {
-  await deleteDoc(metaDoc(cedula, anio));
+export async function borrarMeta(cedula: string, meta: Meta) {
+  await deleteDoc(metaDoc(cedula, meta));
+}
+
+// Directorio del equipo: cada monitor publica aqui su resumen (sin cedula)
+// y todos lo leen para vincularse. Es poca gente, asi que escucho la
+// coleccion entera.
+export function escucharEquipo(onCambio: (monitores: MonitorPublico[]) => void): Unsubscribe {
+  return onSnapshot(collection(db, "monitores"), (snap) => {
+    onCambio(snap.docs.map((d) => d.data() as MonitorPublico));
+  });
+}
+
+export async function publicarMonitor(monitor: MonitorPublico) {
+  await setDoc(monitorDoc(monitor.id), monitor);
+}
+
+export async function asignarIdPublico(cedula: string, idPublico: string) {
+  await updateDoc(doc(db, "usuarios", cedula), { idPublico });
+}
+
+export async function actualizarTipologia(cedula: string, rol: string) {
+  await updateDoc(doc(db, "usuarios", cedula), { rol });
 }
 
 export interface DatosNuevaCaja {
@@ -91,6 +123,7 @@ export interface DatosNuevaCaja {
   monitorCedula: string;
   anioDocumentos: number | null;
   clasificacion: string | null;
+  compartidaCon?: string | null;
 }
 
 function nuevaCaja(datos: DatosNuevaCaja, fecha: string): Caja {
@@ -103,6 +136,7 @@ function nuevaCaja(datos: DatosNuevaCaja, fecha: string): Caja {
     monitorCedula: datos.monitorCedula,
     anioDocumentos: datos.anioDocumentos,
     clasificacion: datos.clasificacion,
+    compartidaCon: datos.compartidaCon ?? null,
   };
 }
 

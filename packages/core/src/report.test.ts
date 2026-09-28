@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { Caja } from "./types";
 import {
   agruparPorPeriodo,
-  aniosTrabajados,
-  avancePorAnio,
+  avancePorGrupo,
+  gruposTrabajados,
   cajasEnProceso,
   ordenarRecientes,
   parrafoPeriodo,
@@ -186,31 +186,44 @@ describe("periodos quincenal y mensual", () => {
   });
 });
 
-describe("avancePorAnio", () => {
+describe("avancePorGrupo", () => {
   const mezcla = [
     ...reales,
     { ...caja("20", 25, "2026-09-01", "2026-09-02"), anioDocumentos: 2022 },
     { ...caja("21", 25, "2026-09-01", "2026-09-03"), anioDocumentos: null },
+    { ...caja("22", 25, "2026-09-03", "2026-09-04"), clasificacion: "ACTIVA" },
   ];
+  const meta = (anio: number, clasificacion: "ACTIVA" | "INACTIVA" | null, cajas: number) => ({ anio, clasificacion, cajas });
 
-  it("detecta las vigencias trabajadas, de la mas nueva a la mas vieja", () => {
-    expect(aniosTrabajados(mezcla)).toEqual([2022, 2021]);
+  it("detecta vigencia y clasificacion, del año mas nuevo al mas viejo", () => {
+    expect(gruposTrabajados(mezcla)).toEqual([
+      { anio: 2022, clasificacion: "INACTIVA" },
+      { anio: 2021, clasificacion: "ACTIVA" },
+      { anio: 2021, clasificacion: "INACTIVA" },
+    ]);
   });
 
-  it("calcula el porcentaje solo si se conoce el total asignado", () => {
-    expect(avancePorAnio(mezcla, { 2021: 13 })).toEqual([
-      { anio: 2022, asignadas: null, culminadas: 1, enCurso: 0, porcentaje: null },
-      { anio: 2021, asignadas: 13, culminadas: 4, enCurso: 1, porcentaje: 30 },
+  it("incluye los grupos que solo tienen meta e ignora metas sin clasificacion", () => {
+    expect(gruposTrabajados([], [meta(2023, "ACTIVA", 5), meta(2024, null, 5)])).toEqual([
+      { anio: 2023, clasificacion: "ACTIVA" },
+    ]);
+  });
+
+  it("calcula el porcentaje solo si se conoce el total de ese año y clasificacion", () => {
+    expect(avancePorGrupo(mezcla, [meta(2021, "INACTIVA", 13), meta(2021, null, 99)])).toEqual([
+      { anio: 2022, clasificacion: "INACTIVA", asignadas: null, culminadas: 1, enCurso: 0, porcentaje: null },
+      { anio: 2021, clasificacion: "ACTIVA", asignadas: null, culminadas: 1, enCurso: 0, porcentaje: null },
+      { anio: 2021, clasificacion: "INACTIVA", asignadas: 13, culminadas: 4, enCurso: 1, porcentaje: 30 },
     ]);
   });
 
   it("redondea hacia abajo para no marcar 100 % antes de tiempo", () => {
     const casi = Array.from({ length: 12 }, (_, i) => caja(String(i + 1), 10, "2026-09-01", "2026-09-02"));
-    expect(avancePorAnio(casi, { 2021: 13 })[0].porcentaje).toBe(92);
+    expect(avancePorGrupo(casi, [meta(2021, "INACTIVA", 13)])[0].porcentaje).toBe(92);
   });
 
   it("cuenta solo lo cerrado hasta la fecha de corte", () => {
-    const [a] = avancePorAnio(reales, { 2021: 13 }, [2021], "2026-08-22");
+    const [a] = avancePorGrupo(reales, [meta(2021, "INACTIVA", 13)], [{ anio: 2021, clasificacion: "INACTIVA" }], "2026-08-22");
     expect(a).toMatchObject({ culminadas: 2, enCurso: 1, porcentaje: 15 });
   });
 
@@ -219,11 +232,14 @@ describe("avancePorAnio", () => {
       resumenPeriodo("mensual", "2026-08-01", reales.filter((c) => c.fechaFin)),
       [],
       false,
-      avancePorAnio(mezcla, { 2021: 13, 2022: 10 }, [2021, 2022]),
+      avancePorGrupo(mezcla, [meta(2021, "INACTIVA", 13), meta(2022, "INACTIVA", 10)], [
+        { anio: 2021, clasificacion: "INACTIVA" },
+        { anio: 2022, clasificacion: "INACTIVA" },
+      ]),
     );
     expect(texto).toContain(
-      "En cuanto al avance por vigencia, de la vigencia 2021 se han culminado 4 de las 13 cajas asignadas (30 %) " +
-        "y de la vigencia 2022, 1 de las 10 (10 %).",
+      "En cuanto al avance por vigencia, de la vigencia 2021 (inactivos) se han culminado 4 de las 13 cajas asignadas (30 %) " +
+        "y de la vigencia 2022 (inactivos), 1 de las 10 (10 %).",
     );
   });
 });
