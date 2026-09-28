@@ -145,22 +145,30 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
     else voz.empezar(dictado);
   }
 
-  // Espacio o Enter prenden y apagan el dictado para no tener que tocar el
-  // boton entre expediente y expediente. No lo hago mientras se escribe en
-  // un campo (ahi el espacio es un espacio), salvo Enter en el cuadro del
-  // dictado, donde un salto de linea no sirve. En botones tampoco: ahi
-  // Espacio/Enter ya los presionan (incluido el del microfono).
+  // Espacio prende y apaga el dictado y Enter guarda, para ir de
+  // expediente en expediente sin tocar botones. El Espacio no actua
+  // mientras se escribe en un campo (ahi es un espacio). Enter en los
+  // campos ya guarda por ser un formulario; en el cuadro del dictado
+  // tambien guarda en vez de hacer un salto de linea. En botones dejo que
+  // Espacio/Enter los presionen como siempre.
+  const formRef = useRef<HTMLFormElement>(null);
   const alternarRef = useRef(alternarDictado);
   alternarRef.current = alternarDictado;
   useEffect(() => {
-    if (!voz.disponible) return;
     const alTeclear = (e: KeyboardEvent) => {
-      if ((e.key !== " " && e.key !== "Enter") || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.key !== " " && e.key !== "Enter") || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       const el = e.target as HTMLElement;
+      if (el.closest("button, a, select, dialog, [contenteditable]")) return;
       const enDictado = el.id === "exp-dictado";
-      if (enDictado ? e.key !== "Enter" : el.closest("input, textarea, select, button, a, [contenteditable], dialog")) return;
-      e.preventDefault();
-      alternarRef.current();
+      const enCampo = el.closest("input, textarea") !== null;
+      if (e.key === " ") {
+        if (enCampo || !voz.disponible) return;
+        e.preventDefault();
+        alternarRef.current();
+      } else if (enDictado || !enCampo) {
+        e.preventDefault();
+        formRef.current?.requestSubmit();
+      }
     };
     window.addEventListener("keydown", alTeclear);
     return () => window.removeEventListener("keydown", alTeclear);
@@ -243,7 +251,7 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
           </span>
         </div>
 
-        <form className="form" onSubmit={guardar}>
+        <form className="form" onSubmit={guardar} ref={formRef}>
           <div className="dictado">
             <div className="dictado-barra">
               {voz.disponible && (
@@ -260,7 +268,7 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
               <span className="hint">
                 Ej.: “uno cero nueve seis tres siete dos ocho cuatro cinco, Mendoza Torres Hernando, hasta el ICFES, falta
                 diploma, adicional certificado de notas dos páginas”. El número puedes decirlo cifra por cifra.
-                {voz.disponible && <> <kbd>Espacio</kbd> o <kbd>Enter</kbd> inician y detienen el dictado.</>}
+                {voz.disponible && <> <kbd>Espacio</kbd> inicia y detiene el dictado.</>} <kbd>Enter</kbd> guarda el expediente.
               </span>
             </div>
             <label htmlFor="exp-dictado" className="sr-only">Dictado</label>
