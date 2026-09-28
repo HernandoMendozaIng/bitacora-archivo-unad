@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Caja, MonitorPublico } from "@bitacora/core";
-import { formatoCorto, hoyStr, listaNatural, nombreGrupo, ordenarRecientes, posiblesDuplicados } from "@bitacora/core";
+import { formatoCorto, hoyStr, listaNatural, mismaCaja, nombreGrupo, ordenarRecientes, posiblesDuplicados } from "@bitacora/core";
 import { actualizarCaja, eliminarCaja, mensajeError, registrarCajaAnterior } from "../lib/repo";
 import { EstadoPill } from "./EstadoPill";
 
@@ -50,7 +50,7 @@ export function Historial({ cedula, cajas, companeros }: Props) {
           </thead>
           <tbody>
             {ordenadas.map((caja) => (
-              <tr key={caja.numero}>
+              <tr key={caja.id ?? caja.numero}>
                 <td data-label="Caja" className="caja-num num">{caja.numero}</td>
                 <td data-label="Carpetas" className="right num">{caja.carpetas}</td>
                 <td data-label="Inicio" className="num">{formatoCorto(caja.fechaInicio)}</td>
@@ -73,9 +73,10 @@ export function Historial({ cedula, cajas, companeros }: Props) {
           cedula={cedula}
           caja={editando === "nueva" ? null : editando}
           otraEnCurso={
-            cajas.find((c) => c.estado === "en_progreso" && (editando === "nueva" || c.numero !== editando.numero)) ?? null
+            cajas.find((c) => c.estado === "en_progreso" && (editando === "nueva" || c.id !== editando.id)) ?? null
           }
           companeros={editando === "nueva" ? companeros : []}
+          misCajas={cajas}
           onCerrar={() => setEditando(null)}
         />
       )}
@@ -89,12 +90,13 @@ interface PropsEdicion {
   caja: Caja | null;
   otraEnCurso: Caja | null;
   companeros: MonitorPublico[];
+  misCajas: Caja[];
   onCerrar: () => void;
 }
 
 // Editar en una ventana aparte en vez de dentro de la fila: la fila con
 // siete campos abiertos obligaba a deslizar de lado para llegar a Guardar.
-function EditarCaja({ cedula, caja, otraEnCurso, companeros, onCerrar }: PropsEdicion) {
+function EditarCaja({ cedula, caja, otraEnCurso, companeros, misCajas, onCerrar }: PropsEdicion) {
   const dialogoRef = useRef<HTMLDialogElement>(null);
   const esNueva = caja === null;
   const [numero, setNumero] = useState(caja?.numero ?? "");
@@ -146,6 +148,16 @@ function EditarCaja({ cedula, caja, otraEnCurso, companeros, onCerrar }: PropsEd
           : `La caja ${otraEnCurso.numero} ya está en curso; termínala antes de reabrir esta.`,
       );
     }
+    // El mismo numero puede repetirse en otra vigencia o clasificacion,
+    // pero no dos veces en la misma.
+    const identidad = { numero: esNueva ? numeroLimpio : caja.numero, anioDocumentos: anioNum, clasificacion };
+    if (misCajas.some((c) => c.id !== caja?.id && mismaCaja(c, { ...identidad, carpetas: 0, fechaInicio: "", fechaFin: null }))) {
+      return setError(
+        `Ya tienes registrada la caja ${identidad.numero}` +
+          (anioNum !== null ? ` de ${nombreGrupo({ anio: anioNum, clasificacion: clasificacion as "ACTIVA" | "INACTIVA" })}` : "") +
+          ". Revisa el número, el año o la clasificación.",
+      );
+    }
     if (esNueva && compartidaCon === undefined) {
       const repetidos = posiblesDuplicados("", companeros, numeroLimpio, anioNum, clasificacion);
       if (repetidos.length) return setDuplicados(repetidos);
@@ -169,7 +181,7 @@ function EditarCaja({ cedula, caja, otraEnCurso, companeros, onCerrar }: PropsEd
           compartidaCon: compartidaCon ?? null,
         });
       } else {
-        await actualizarCaja(cedula, caja.numero, datos);
+        await actualizarCaja(cedula, caja, datos);
       }
       onCerrar();
     } catch (err) {
@@ -186,7 +198,7 @@ function EditarCaja({ cedula, caja, otraEnCurso, companeros, onCerrar }: PropsEd
     if (!confirmarBorrado) return setConfirmarBorrado(true);
     setGuardando(true);
     try {
-      await eliminarCaja(cedula, caja.numero);
+      await eliminarCaja(cedula, caja);
       onCerrar();
     } catch (err) {
       setError(mensajeError(err));

@@ -18,6 +18,10 @@ export type EstadoCaja = "en_progreso" | "terminada";
 // que guardo es siempre el ultimo que conte, no el primero: al abrir una
 // caja a veces calculo mal y corrijo el numero un par de dias despues.
 export interface Caja {
+  // Id del documento en Firestore (no se guarda como campo). Las cajas
+  // viejas tienen como id solo el numero; las nuevas, numero + año +
+  // clasificacion, porque el mismo numero se repite entre vigencias.
+  id?: string;
   numero: string;
   carpetas: number;
   fechaInicio: string;
@@ -48,6 +52,10 @@ export interface RegistroDiario {
   estadoDia: AccionDia;
   siguienteNumero?: string;
   siguienteCarpetas?: number;
+  // Ids de documento de la caja y de la siguiente, para que "corregir el
+  // registro de hoy" encuentre la caja exacta aunque el numero se repita.
+  cajaId?: string;
+  siguienteId?: string;
 }
 
 // El informe sale por semana (lo de siempre, para el director) pero a

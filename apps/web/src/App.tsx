@@ -176,7 +176,12 @@ function Tablero({ usuario, cajas, metas, datosListos, registroHoy, onUsuario }:
       )}
       {vista === "informe" && <Informe usuario={usuario} cajas={cajas} metas={metas} equipo={equipo} />}
       {editandoPerfil && (
-        <Perfil usuario={usuario} onCerrar={() => setEditandoPerfil(false)} onGuardado={(u) => onUsuario(u)} />
+        <Perfil
+          usuario={usuario}
+          firma={usuario.idPublico ? equipo.firmas.get(usuario.idPublico) ?? null : null}
+          onCerrar={() => setEditandoPerfil(false)}
+          onGuardado={(u) => onUsuario(u)}
+        />
       )}
     </div>
   );

@@ -1,26 +1,38 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Caja, Meta, MonitorPublico, Usuario } from "@bitacora/core";
 import { aMonitorPublico, gruposVinculados } from "@bitacora/core";
-import { escucharEquipo, publicarMonitor } from "./repo";
-import { tieneFirma } from "./firma";
+import { escucharEquipo, escucharFirmas, guardarFirma, publicarMonitor } from "./repo";
+import { prepararFirma, tieneFirma } from "./firma";
 
 // Mantiene mi resumen publicado en el directorio del equipo y me devuelve
 // con quien quedo vinculado. Solo publico cuando ya llegaron mis cajas y
 // metas: publicar antes borraria mi avance del directorio por un instante.
 export function useEquipo(usuario: Usuario, cajas: Caja[], metas: Meta[], datosListos: boolean) {
   const [directorio, setDirectorio] = useState<MonitorPublico[]>([]);
-  const [firma, setFirma] = useState(false);
+  const [firmas, setFirmas] = useState<Map<string, string> | null>(null);
   const publicado = useRef("");
+  const idPublico = usuario.idPublico;
 
   useEffect(() => escucharEquipo(setDirectorio), []);
+  useEffect(() => escucharFirmas(setFirmas), []);
 
+  // La firma que venia fija en la app (la de Hernando) pasa a su perfil la
+  // primera vez que entra, para que desde ahi todas las firmas funcionen
+  // igual: cada quien la cambia o la quita desde Perfil.
+  const sembrada = useRef(false);
   useEffect(() => {
-    let vigente = true;
-    tieneFirma(usuario.cedula).then((f) => { if (vigente) setFirma(f); }).catch(() => {});
-    return () => { vigente = false; };
-  }, [usuario.cedula]);
+    if (!idPublico || !firmas || firmas.has(idPublico) || sembrada.current) return;
+    sembrada.current = true;
+    tieneFirma(usuario.cedula)
+      .then(async (es) => {
+        if (!es) return;
+        const png = await prepararFirma(await (await fetch("/firma.png")).blob());
+        await guardarFirma(idPublico, png);
+      })
+      .catch(() => { sembrada.current = false; });
+  }, [idPublico, firmas, usuario.cedula]);
 
-  const idPublico = usuario.idPublico;
+  const firma = Boolean(idPublico && firmas?.has(idPublico));
   const yo = useMemo(
     () => (idPublico ? aMonitorPublico({ ...usuario, idPublico }, firma, cajas, metas) : null),
     [usuario, idPublico, firma, cajas, metas],
@@ -49,5 +61,5 @@ export function useEquipo(usuario: Usuario, cajas: Caja[], metas: Meta[], datosL
   );
   const grupos = useMemo(() => (yo ? gruposVinculados(yo, todos) : []), [yo, todos]);
 
-  return { yo, todos, grupos, firma };
+  return { yo, todos, grupos, firmas: firmas ?? new Map<string, string>() };
 }

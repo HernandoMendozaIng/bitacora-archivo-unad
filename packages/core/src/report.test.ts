@@ -4,6 +4,8 @@ import {
   agruparPorPeriodo,
   avancePorGrupo,
   gruposTrabajados,
+  idCaja,
+  mismaCaja,
   cajasEnProceso,
   ordenarRecientes,
   parrafoPeriodo,
@@ -241,5 +243,19 @@ describe("avancePorGrupo", () => {
       "En cuanto al avance por vigencia, de la vigencia 2021 (inactivos) se han culminado 4 de las 13 cajas asignadas (30 %) " +
         "y de la vigencia 2022 (inactivos), 1 de las 10 (10 %).",
     );
+  });
+});
+
+describe("identidad de una caja", () => {
+  it("usa numero, año y clasificacion en el id", () => {
+    expect(idCaja("3", 2021, "INACTIVA")).toBe("3_2021_INACTIVA");
+    expect(idCaja("3", null, "INACTIVA")).toBe("3");
+  });
+
+  it("el mismo numero de otra vigencia o clasificacion es otra caja", () => {
+    const a = caja("3", 10, "2026-09-01", null);
+    expect(mismaCaja(a, { ...a, carpetas: 99 })).toBe(true);
+    expect(mismaCaja(a, { ...a, anioDocumentos: 2022 })).toBe(false);
+    expect(mismaCaja(a, { ...a, clasificacion: "ACTIVA" })).toBe(false);
   });
 });

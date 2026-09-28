@@ -324,6 +324,13 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 }
 .alerta-duplicado p { margin: 0; }
 
+.etiqueta-campo { font-size: 13px; color: var(--ink-soft); font-weight: 500; }
+.firma-perfil {
+  display: grid; place-items: center; min-height: 96px; padding: 10px;
+  background: #ffffff; border: 1px dashed var(--line-strong); border-radius: var(--radius-sm);
+}
+.firma-perfil img { max-height: 90px; max-width: 100%; }
+
 /* ---------- Historial ---------- */
 
 .tabla-card { padding: 0; overflow: hidden; }

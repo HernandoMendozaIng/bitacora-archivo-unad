@@ -46,11 +46,14 @@ service cloud.firestore {
         && d.creadoEn is string;
     }
 
-    function cajaValida(cedula, numero) {
+    // El id es el numero ("3", cajas viejas) o numero_año_clasificacion
+    // ("3_2021_INACTIVA"): siempre empieza por el numero de la caja.
+    function cajaValida(cedula, cajaId) {
       let d = request.resource.data;
       return d.keys().hasOnly(['numero', 'carpetas', 'fechaInicio', 'fechaFin', 'estado',
                                'monitorCedula', 'anioDocumentos', 'clasificacion', 'compartidaCon'])
-        && d.numero == numero
+        && textoCorto(d.numero, 20)
+        && cajaId.split('_')[0] == d.numero
         && esEnteroPositivo(d.carpetas)
         && esFecha(d.fechaInicio)
         && (d.fechaFin == null || (esFecha(d.fechaFin) && d.fechaFin >= d.fechaInicio))
@@ -65,14 +68,16 @@ service cloud.firestore {
     function registroValido(fecha) {
       let d = request.resource.data;
       return d.keys().hasOnly(['fecha', 'cajaNumero', 'carpetas', 'estadoDia',
-                               'siguienteNumero', 'siguienteCarpetas'])
+                               'siguienteNumero', 'siguienteCarpetas', 'cajaId', 'siguienteId'])
         && d.fecha == fecha
         && esFecha(d.fecha)
         && textoCorto(d.cajaNumero, 20)
         && esEnteroPositivo(d.carpetas)
         && d.estadoDia in ['inicio', 'misma', 'terminada']
         && (!('siguienteNumero' in d) || textoCorto(d.siguienteNumero, 20))
-        && (!('siguienteCarpetas' in d) || esEnteroPositivo(d.siguienteCarpetas));
+        && (!('siguienteCarpetas' in d) || esEnteroPositivo(d.siguienteCarpetas))
+        && (!('cajaId' in d) || textoCorto(d.cajaId, 60))
+        && (!('siguienteId' in d) || textoCorto(d.siguienteId, 60));
     }
 
     // Id "2021-INACTIVA". Las metas viejas (id "2021", sin clasificacion)
@@ -103,9 +108,9 @@ service cloud.firestore {
       allow get: if autenticado();
       allow create, update: if autenticado() && usuarioValido(cedula);
 
-      match /cajas/{numero} {
+      match /cajas/{cajaId} {
         allow read, delete: if autenticado();
-        allow create, update: if autenticado() && cajaValida(cedula, numero);
+        allow create, update: if autenticado() && cajaValida(cedula, cajaId);
       }
 
       match /registros/{fecha} {
@@ -124,6 +129,17 @@ service cloud.firestore {
     match /monitores/{id} {
       allow read: if autenticado();
       allow create, update: if autenticado() && monitorValido(id);
+    }
+
+    // Firma de cada monitor: un PNG chico en data URL (la app lo achica).
+    match /firmas/{id} {
+      allow read, delete: if autenticado();
+      allow create, update: if autenticado()
+        && request.resource.data.keys().hasOnly(['id', 'png'])
+        && request.resource.data.id == id
+        && request.resource.data.png is string
+        && request.resource.data.png.size() <= 300000
+        && request.resource.data.png.matches('data:image/png;base64,[A-Za-z0-9+/=]+');
     }
   }
 }

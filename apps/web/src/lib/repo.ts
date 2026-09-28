@@ -10,7 +10,7 @@ import {
   type Unsubscribe,
 } from "firebase/firestore";
 import type { Caja, Clasificacion, Meta, MonitorPublico, RegistroDiario } from "@bitacora/core";
-import { hoyStr } from "@bitacora/core";
+import { hoyStr, idCaja, mismaCaja, nombreGrupo, esClasificacion } from "@bitacora/core";
 import { db } from "../firebase";
 
 // Todo queda debajo de "usuarios/{cedula}" -cada monitor ve solo sus
@@ -19,8 +19,8 @@ import { db } from "../firebase";
 function cajasCol(cedula: string) {
   return collection(db, "usuarios", cedula, "cajas");
 }
-function cajaDoc(cedula: string, numero: string) {
-  return doc(db, "usuarios", cedula, "cajas", numero);
+function cajaDoc(cedula: string, id: string) {
+  return doc(db, "usuarios", cedula, "cajas", id);
 }
 function registroDoc(cedula: string, fecha: string) {
   return doc(db, "usuarios", cedula, "registros", fecha);
@@ -40,14 +40,35 @@ function monitorDoc(id: string) {
   return doc(db, "monitores", id);
 }
 
-// El numero de caja es el id del documento, asi que registrar otra vez un
-// numero que ya existe pisaria la caja vieja sin avisar. Mejor frenar y
-// que el monitor revise el numero.
+// Una caja es la misma solo si coinciden numero, año y clasificacion: la
+// caja 3 de 2021 y la caja 3 de 2022 son distintas. Registrar dos veces la
+// misma pisaria la vieja sin avisar, asi que freno y aviso.
 export class CajaDuplicadaError extends Error {
-  constructor(numero: string) {
-    super(`La caja ${numero} ya está registrada. Revisa el número o edítala en el historial.`);
+  constructor(caja: Pick<Caja, "numero" | "anioDocumentos" | "clasificacion">) {
+    const grupo =
+      caja.anioDocumentos !== null && esClasificacion(caja.clasificacion)
+        ? ` de ${nombreGrupo({ anio: caja.anioDocumentos, clasificacion: caja.clasificacion })}`
+        : "";
+    super(`La caja ${caja.numero}${grupo} ya está registrada. Revisa el número o edítala en el historial.`);
     this.name = "CajaDuplicadaError";
   }
+}
+
+type Tx = Parameters<Parameters<typeof runTransaction>[1]>[0];
+
+// Antes de crear una caja miro su id nuevo y, por si es de las viejas, el
+// documento que tiene solo el numero como id.
+async function verificarNoExiste(tx: Tx, cedula: string, caja: Pick<Caja, "numero" | "anioDocumentos" | "clasificacion">) {
+  const nueva = await tx.get(cajaDoc(cedula, idCaja(caja.numero, caja.anioDocumentos, caja.clasificacion)));
+  const vieja = await tx.get(cajaDoc(cedula, caja.numero));
+  if (nueva.exists() || (vieja.exists() && mismaCaja(vieja.data() as Caja, caja as Caja))) {
+    throw new CajaDuplicadaError(caja);
+  }
+}
+
+// El id viaja con la caja en la app pero no se guarda como campo.
+function sinId({ id: _id, ...caja }: Caja): Caja {
+  return caja;
 }
 
 export function escucharCajas(
@@ -55,7 +76,7 @@ export function escucharCajas(
   onCambio: (cajas: Caja[]) => void,
 ): Unsubscribe {
   return onSnapshot(cajasCol(cedula), (snap) => {
-    onCambio(snap.docs.map((d) => d.data() as Caja));
+    onCambio(snap.docs.map((d) => ({ ...(d.data() as Caja), id: d.id })));
   });
 }
 
@@ -113,8 +134,26 @@ export async function asignarIdPublico(cedula: string, idPublico: string) {
   await updateDoc(doc(db, "usuarios", cedula), { idPublico });
 }
 
-export async function actualizarTipologia(cedula: string, rol: string) {
-  await updateDoc(doc(db, "usuarios", cedula), { rol });
+export async function actualizarPerfil(cedula: string, cambios: { nombre: string; rol: string }) {
+  await updateDoc(doc(db, "usuarios", cedula), cambios);
+}
+
+// Firma de cada monitor como PNG en data URL, con el id publico como id:
+// la leen todos porque el informe conjunto lleva la de cada integrante.
+// Va en Firestore y no en Storage porque es una imagen chica (la achico
+// al cargarla) y asi no hace falta activar otro servicio.
+export function escucharFirmas(onCambio: (firmas: Map<string, string>) => void): Unsubscribe {
+  return onSnapshot(collection(db, "firmas"), (snap) => {
+    onCambio(new Map(snap.docs.map((d) => [d.id, (d.data() as { png: string }).png])));
+  });
+}
+
+export async function guardarFirma(idPublico: string, png: string) {
+  await setDoc(doc(db, "firmas", idPublico), { id: idPublico, png });
+}
+
+export async function borrarFirma(idPublico: string) {
+  await deleteDoc(doc(db, "firmas", idPublico));
 }
 
 export interface DatosNuevaCaja {
@@ -143,13 +182,14 @@ function nuevaCaja(datos: DatosNuevaCaja, fecha: string): Caja {
 // Caja y registro del dia van en la misma transaccion: o quedan los dos o
 // ninguno, para que un corte de internet no deje la caja sin su registro.
 export async function iniciarCaja(datos: DatosNuevaCaja, fecha: string) {
-  const ref = cajaDoc(datos.monitorCedula, datos.numero);
+  const id = idCaja(datos.numero, datos.anioDocumentos, datos.clasificacion);
   await runTransaction(db, async (tx) => {
-    if ((await tx.get(ref)).exists()) throw new CajaDuplicadaError(datos.numero);
-    tx.set(ref, nuevaCaja(datos, fecha));
+    await verificarNoExiste(tx, datos.monitorCedula, datos);
+    tx.set(cajaDoc(datos.monitorCedula, id), nuevaCaja(datos, fecha));
     const registro: RegistroDiario = {
       fecha,
       cajaNumero: datos.numero,
+      cajaId: id,
       carpetas: datos.carpetas,
       estadoDia: "inicio",
     };
@@ -165,6 +205,7 @@ export async function registrarMisma(cedula: string, caja: Caja) {
     carpetas: caja.carpetas,
     estadoDia: "misma",
   };
+  if (caja.id) registro.cajaId = caja.id;
   await setDoc(registroDoc(cedula, fecha), registro);
 }
 
@@ -175,23 +216,24 @@ export async function terminarCaja(
 ) {
   const fecha = hoyStr();
   await runTransaction(db, async (tx) => {
-    const refSiguiente = siguiente ? cajaDoc(cedula, siguiente.numero) : null;
-    if (siguiente && refSiguiente && (await tx.get(refSiguiente)).exists()) {
-      throw new CajaDuplicadaError(siguiente.numero);
-    }
+    const idSiguiente = siguiente ? idCaja(siguiente.numero, siguiente.anioDocumentos, siguiente.clasificacion) : null;
+    if (siguiente) await verificarNoExiste(tx, cedula, siguiente);
 
-    tx.update(cajaDoc(cedula, caja.numero), { estado: "terminada", fechaFin: fecha });
+    const idActual = caja.id ?? caja.numero;
+    tx.update(cajaDoc(cedula, idActual), { estado: "terminada", fechaFin: fecha });
 
     const registro: RegistroDiario = {
       fecha,
       cajaNumero: caja.numero,
+      cajaId: idActual,
       carpetas: caja.carpetas,
       estadoDia: "terminada",
     };
-    if (siguiente && refSiguiente) {
-      tx.set(refSiguiente, nuevaCaja({ ...siguiente, monitorCedula: cedula }, fecha));
+    if (siguiente && idSiguiente) {
+      tx.set(cajaDoc(cedula, idSiguiente), nuevaCaja({ ...siguiente, monitorCedula: cedula }, fecha));
       registro.siguienteNumero = siguiente.numero;
       registro.siguienteCarpetas = siguiente.carpetas;
+      registro.siguienteId = idSiguiente;
     }
     tx.set(registroDoc(cedula, fecha), registro);
   });
@@ -203,13 +245,14 @@ export async function terminarCaja(
 export async function corregirRegistroHoy(cedula: string, registro: RegistroDiario) {
   const batch = writeBatch(db);
   if (registro.estadoDia === "terminada") {
-    batch.update(cajaDoc(cedula, registro.cajaNumero), {
+    // Los registros de antes de los ids nuevos solo traen el numero, que
+    // en esas cajas viejas era tambien el id.
+    batch.update(cajaDoc(cedula, registro.cajaId ?? registro.cajaNumero), {
       estado: "en_progreso",
       fechaFin: null,
     });
-    if (registro.siguienteNumero) {
-      batch.delete(cajaDoc(cedula, registro.siguienteNumero));
-    }
+    const siguiente = registro.siguienteId ?? registro.siguienteNumero;
+    if (siguiente) batch.delete(cajaDoc(cedula, siguiente));
   }
   batch.delete(registroDoc(cedula, registro.fecha));
   await batch.commit();
@@ -218,19 +261,18 @@ export async function corregirRegistroHoy(cedula: string, registro: RegistroDiar
 // Para quien empieza a usar la bitacora con cajas ya hechas: la caja entra
 // con sus fechas reales y sin registro diario (esos dias ya pasaron).
 export async function registrarCajaAnterior(cedula: string, caja: Caja) {
-  const ref = cajaDoc(cedula, caja.numero);
   await runTransaction(db, async (tx) => {
-    if ((await tx.get(ref)).exists()) throw new CajaDuplicadaError(caja.numero);
-    tx.set(ref, caja);
+    await verificarNoExiste(tx, cedula, caja);
+    tx.set(cajaDoc(cedula, idCaja(caja.numero, caja.anioDocumentos, caja.clasificacion)), sinId(caja));
   });
 }
 
-export async function actualizarCaja(cedula: string, numero: string, cambios: Partial<Caja>) {
-  await updateDoc(cajaDoc(cedula, numero), cambios);
+export async function actualizarCaja(cedula: string, caja: Caja, cambios: Partial<Caja>) {
+  await updateDoc(cajaDoc(cedula, caja.id ?? caja.numero), cambios);
 }
 
-export async function eliminarCaja(cedula: string, numero: string) {
-  await deleteDoc(cajaDoc(cedula, numero));
+export async function eliminarCaja(cedula: string, caja: Caja) {
+  await deleteDoc(cajaDoc(cedula, caja.id ?? caja.numero));
 }
 
 export function mensajeError(e: unknown): string {

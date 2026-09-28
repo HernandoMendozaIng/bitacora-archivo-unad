@@ -77,7 +77,6 @@ export function Informe({ usuario, cajas, metas, equipo }: Props) {
   const marcoRef = useRef<HTMLDivElement>(null);
   const escala = useEscalaHoja(marcoRef, Boolean(desde));
   const logo = useImagenIncrustada("/logo-unad.png");
-  const firma = useImagenIncrustada("/firma.png");
 
   if (!desde) {
     return (
@@ -228,11 +227,11 @@ export function Informe({ usuario, cajas, metas, equipo }: Props) {
 
             <div className="reporte-firma">
               {(modo === "individual"
-                ? [{ nombre: usuario.nombre, tipologia: usuario.rol, firma: equipo.firma }]
+                ? [{ id: usuario.idPublico ?? "", nombre: usuario.nombre, tipologia: usuario.rol }]
                 : firmantes(equipo.grupos)
               ).map((f) => (
-                <div className="bloque" key={f.nombre}>
-                  {f.firma ? <img src={firma} alt="" /> : <div className="sin-firma" />}
+                <div className="bloque" key={f.id || f.nombre}>
+                  {equipo.firmas.get(f.id) ? <img src={equipo.firmas.get(f.id)} alt="" /> : <div className="sin-firma" />}
                   <div className="linea">{f.nombre}</div>
                   <div className="cargo">{f.tipologia}</div>
                 </div>
@@ -245,12 +244,12 @@ export function Informe({ usuario, cajas, metas, equipo }: Props) {
   );
 }
 
-// Todos los que aparecen en el informe conjunto, sin repetir. Solo quien
-// tiene firma registrada la lleva; el resto va con nombre y tipologia.
+// Todos los que aparecen en el informe conjunto, sin repetir. Quien cargo
+// su firma en el perfil la lleva; el resto va con nombre y tipologia.
 function firmantes(grupos: ReturnType<typeof useEquipo>["grupos"]) {
-  const vistos = new Map<string, { nombre: string; tipologia: string; firma: boolean }>();
+  const vistos = new Map<string, { id: string; nombre: string; tipologia: string }>();
   for (const g of grupos) {
-    for (const m of g.miembros) vistos.set(m.id, { nombre: m.nombre, tipologia: m.tipologia, firma: m.firma });
+    for (const m of g.miembros) vistos.set(m.id, { id: m.id, nombre: m.nombre, tipologia: m.tipologia });
   }
   return [...vistos.values()];
 }
@@ -319,7 +318,7 @@ function HojaIndividual({ usuario, cajas, metas, tipo, desde, esPeriodoActual }:
             </thead>
             <tbody>
               {terminadas.map((caja) => (
-                <tr key={caja.numero}>
+                <tr key={caja.id ?? caja.numero}>
                   <td>{caja.numero}</td>
                   <td className="der">{caja.carpetas}</td>
                   <td>{formatoCorto(caja.fechaInicio)}</td>
@@ -329,7 +328,7 @@ function HojaIndividual({ usuario, cajas, metas, tipo, desde, esPeriodoActual }:
                 </tr>
               ))}
               {enProceso.map((caja) => (
-                <tr key={caja.numero} className="en-proceso">
+                <tr key={caja.id ?? caja.numero} className="en-proceso">
                   <td>{caja.numero}</td>
                   <td className="der">{caja.carpetas}</td>
                   <td>{formatoCorto(caja.fechaInicio)}</td>
@@ -404,7 +403,7 @@ function HojaIndividual({ usuario, cajas, metas, tipo, desde, esPeriodoActual }:
   );
 }
 
-// Paso el logo y la firma a data URL antes de mostrarlos: asi la imagen ya
+// Paso el logo a data URL antes de mostrarlos: asi la imagen ya
 // va dentro de la hoja cuando se captura, en vez de que la libreria tenga
 // que volver a pedirla (que es justo lo que falla en Safari).
 function useImagenIncrustada(ruta: string) {

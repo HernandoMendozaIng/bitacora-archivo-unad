@@ -69,6 +69,16 @@ export function esClasificacion(c: string | null | undefined): c is Clasificacio
   return c === "ACTIVA" || c === "INACTIVA";
 }
 
+// Id de documento para una caja nueva: "3_2021_INACTIVA". La caja 3 de
+// 2021 inactiva y la caja 3 de 2022 activa son cajas distintas.
+export function idCaja(numero: string, anio: number | null, clasificacion: string | null): string {
+  return anio !== null && clasificacion ? `${numero}_${anio}_${clasificacion}` : numero;
+}
+
+export function mismaCaja(a: CajaBase, b: CajaBase): boolean {
+  return a.numero === b.numero && a.anioDocumentos === b.anioDocumentos && a.clasificacion === b.clasificacion;
+}
+
 export function claveGrupo(g: Grupo): string {
   return `${g.anio}-${g.clasificacion}`;
 }
