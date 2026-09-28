@@ -83,6 +83,18 @@ export function hastaDocumento(posicion: number, diploma = "Diploma"): Documento
   return SECUENCIA.slice(0, posicion + 1).map((nombre) => ({ nombre: nombre === "Diploma" ? diploma : nombre, paginas: 1 }));
 }
 
+// Las tablas van del numero de documento mas bajo al mas alto. Comparo
+// como numero (por largo y luego cifra a cifra) para que 9.876.543 quede
+// antes que 1.096.372.845, sin pasar por Number con cedulas muy largas.
+export function ordenarPorDocumento<T extends { documento: string }>(expedientes: T[]): T[] {
+  const clave = (d: string) => d.replace(/\D/g, "").replace(/^0+/, "");
+  return [...expedientes].sort((a, b) => {
+    const x = clave(a.documento);
+    const y = clave(b.documento);
+    return x.length - y.length || x.localeCompare(y);
+  });
+}
+
 // ---------- Interpretacion del dictado ----------
 
 // Dos versiones del mismo dictado con las mismas posiciones: "base"
@@ -140,6 +152,123 @@ function titulo(texto: string): string {
 
 const CLAVES = /\b(hasta|faltan?|sin|adicional(?:es)?|ademas|completo|con todos? los documentos|tiene todo)\b/;
 
+// ---------- Numeros dictados en palabras ----------
+//
+// El reconocimiento de voz a veces escribe la cedula en palabras: cifra por
+// cifra ("uno cero ocho dos..."), por grupos ("diez ochenta y dos ochenta y
+// tres...") o como cantidad ("mil ochenta y dos millones ochocientos..."). Lo
+// paso todo a cifras antes de interpretar.
+
+const UNIDADES: Record<string, number> = {
+  cero: 0, uno: 1, un: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9,
+};
+const ESPECIALES: Record<string, number> = {
+  diez: 10, once: 11, doce: 12, trece: 13, catorce: 14, quince: 15, dieciseis: 16, diecisiete: 17, dieciocho: 18,
+  diecinueve: 19, veinte: 20, veintiuno: 21, veintiun: 21, veintiuna: 21, veintidos: 22, veintitres: 23,
+  veinticuatro: 24, veinticinco: 25, veintiseis: 26, veintisiete: 27, veintiocho: 28, veintinueve: 29,
+};
+const DECENAS: Record<string, number> = {
+  treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90,
+};
+const CENTENAS: Record<string, number> = {
+  cien: 100, ciento: 100, doscientos: 200, trescientos: 300, cuatrocientos: 400, quinientos: 500,
+  seiscientos: 600, setecientos: 700, ochocientos: 800, novecientos: 900,
+};
+const MULTIPLICADORES: Record<string, number> = { mil: 1_000, millon: 1_000_000, millones: 1_000_000 };
+
+type Pieza =
+  | { tipo: "cifra"; texto: string }
+  | { tipo: "unidad" | "especial" | "decena" | "centena"; valor: number }
+  | { tipo: "multiplicador"; valor: number }
+  | { tipo: "y" };
+
+function pieza(palabra: string): Pieza | null {
+  const p = sinTildes(palabra.toLowerCase()).replace(/[,.;:]+$/, "");
+  if (/^\d[\d.,]*$/.test(p)) return { tipo: "cifra", texto: p.replace(/\D/g, "") };
+  if (p in UNIDADES) return { tipo: "unidad", valor: UNIDADES[p] };
+  if (p in ESPECIALES) return { tipo: "especial", valor: ESPECIALES[p] };
+  if (p in DECENAS) return { tipo: "decena", valor: DECENAS[p] };
+  if (p in CENTENAS) return { tipo: "centena", valor: CENTENAS[p] };
+  if (p in MULTIPLICADORES) return { tipo: "multiplicador", valor: MULTIPLICADORES[p] };
+  if (p === "y") return { tipo: "y" };
+  return null;
+}
+
+// Junta las piezas en grupos de menos de mil ("ochenta y dos" = 82,
+// "ciento tres" = 103) y decide: con "mil"/"millones" es una cantidad; sin
+// ellos, cada grupo son cifras seguidas ("diez ochenta y dos" = 1082).
+function valorDeTramo(piezas: Pieza[]): string {
+  const grupos: (number | string | "mil" | "millones")[] = [];
+  let actual: { valor: number; ultimo: Pieza["tipo"] } | null = null;
+  let esperaUnidad = false;
+  const cerrar = () => {
+    if (actual) grupos.push(actual.valor);
+    actual = null;
+  };
+  for (const p of piezas) {
+    if (p.tipo === "y") { esperaUnidad = actual?.ultimo === "decena"; continue; }
+    if (p.tipo === "cifra") { cerrar(); grupos.push(p.texto); esperaUnidad = false; continue; }
+    if (p.tipo === "multiplicador") { cerrar(); grupos.push(p.valor === 1000 ? "mil" : "millones"); continue; }
+    const extiende =
+      actual !== null &&
+      ((actual.ultimo === "centena" && p.tipo !== "centena") ||
+        (actual.ultimo === "decena" && p.tipo === "unidad" && esperaUnidad));
+    if (extiende && actual) actual = { valor: actual.valor + p.valor, ultimo: p.tipo };
+    else { cerrar(); actual = { valor: p.valor, ultimo: p.tipo }; }
+    esperaUnidad = false;
+  }
+  cerrar();
+
+  if (grupos.some((g) => g === "mil" || g === "millones")) {
+    let total = 0;
+    let parcial = 0;
+    for (const g of grupos) {
+      if (g === "millones") { total += (parcial || 1) * 1_000_000; parcial = 0; }
+      else if (g === "mil") parcial = (parcial || 1) * 1000;
+      else parcial += Number(g);
+    }
+    return String(total + parcial);
+  }
+  return grupos.map(String).join("");
+}
+
+export function numerosEnCifras(texto: string): string {
+  const palabras = texto.split(/(\s+)/);
+  const salida: string[] = [];
+  let i = 0;
+  while (i < palabras.length) {
+    if (/^\s*$/.test(palabras[i])) { salida.push(palabras[i]); i++; continue; }
+    // Busco el tramo mas largo de palabras-numero seguidas.
+    let j = i;
+    const piezas: Pieza[] = [];
+    while (j < palabras.length) {
+      if (/^\s+$/.test(palabras[j])) { j++; continue; }
+      const p = pieza(palabras[j]);
+      if (!p) break;
+      piezas.push(p);
+      j++;
+    }
+    while (j > i && /^\s+$/.test(palabras[j - 1])) j--;
+    // Un "y" suelto al final no es parte del numero ("dos paginas y carta").
+    while (piezas.length && piezas[piezas.length - 1].tipo === "y") {
+      piezas.pop();
+      j--;
+      while (j > i && /^\s+$/.test(palabras[j - 1])) j--;
+    }
+    const soloArticulo = piezas.length === 1 && piezas[0].tipo === "unidad" && /^(un|una|uno)[,.]?$/i.test(palabras[i]);
+    const conPalabras = piezas.some((p) => p.tipo !== "cifra" && p.tipo !== "y");
+    if (piezas.length && conPalabras && !soloArticulo && piezas[0].tipo !== "y") {
+      const fin = palabras[j - 1].match(/[,.;:]+$/)?.[0] ?? "";
+      salida.push(valorDeTramo(piezas) + fin);
+      i = j;
+    } else {
+      salida.push(palabras[i]);
+      i++;
+    }
+  }
+  return salida.join("");
+}
+
 export interface Dictado {
   documento: string;
   apellidos: string;
@@ -155,17 +284,26 @@ export interface Dictado {
 // la secuencia completa. Lo que no entienda se corrige en el formulario:
 // esto solo ahorra escribir, no reemplaza revisar.
 export function interpretarDictado(dictado: string): Dictado {
-  const { base, plano: texto } = preparar(dictado);
+  const { base, plano: texto } = preparar(numerosEnCifras(dictado));
 
-  // Documento: el primer numero largo, aunque venga partido ("109 637 2845").
-  const numero = texto.match(/\d[\d .]{3,}\d/);
+  // Documento: el primer numero largo, aunque venga partido ("109 637 2845")
+  // o con separadores ("1.096.372.845", "1,096,372,845").
+  const numero = texto.match(/\d[\d .,-]{3,}\d/);
   const documento = numero ? numero[0].replace(/\D/g, "") : "";
-  const inicioNombre = numero ? numero.index! + numero[0].length : 0;
+  const inicioNumero = numero ? numero.index! : 0;
+  const finNumero = numero ? inicioNumero + numero[0].length : 0;
 
-  // Nombre: todo lo que va antes de la primera palabra clave.
-  const clave = texto.slice(inicioNombre).search(CLAVES);
-  const finNombre = clave >= 0 ? inicioNombre + clave : texto.length;
-  const parteNombre = base.slice(inicioNombre, finNombre).replace(/^[\s,.]+|[\s,.]+$/g, "");
+  // Nombre: lo que va entre el numero y la primera palabra clave. Si lo
+  // dije antes del numero ("Mendoza Torres Hernando cedula 1082..."), uso eso.
+  const clave = texto.slice(finNumero).search(CLAVES);
+  const finNombre = clave >= 0 ? finNumero + clave : texto.length;
+  const limpiarNombre = (t: string) =>
+    t
+      .replace(/(^|\s)(n[uú]mero de |el |la )?(documento de identidad|documento|c[eé]dula de ciudadan[ií]a|c[eé]dula|tarjeta de identidad|c\.? ?c\.?|n[uú]mero)(?=\s|$)/g, " ")
+      .replace(/^[\s,.-]+|[\s,.-]+$/g, "");
+  const despues = limpiarNombre(base.slice(finNumero, finNombre));
+  const antes = numero ? limpiarNombre(base.slice(0, inicioNumero)) : "";
+  const parteNombre = despues || antes;
   const resto = texto.slice(finNombre);
   const restoBase = base.slice(finNombre);
   const { apellidos, nombres } = partirNombre(parteNombre);

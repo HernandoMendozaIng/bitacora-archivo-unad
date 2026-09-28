@@ -9,6 +9,7 @@ import {
   nombreGrupo,
   esClasificacion,
   ordenarDocumentos,
+  ordenarPorDocumento,
   ordenarRecientes,
   paginar,
   posicionEnSecuencia,
@@ -57,7 +58,7 @@ export function Expedientes({ cedula, cajas }: Props) {
       <CajaExpedientes
         cedula={cedula}
         caja={caja}
-        expedientes={todos.filter((e) => e.cajaId === caja.id).sort((a, b) => a.creadoEn.localeCompare(b.creadoEn))}
+        expedientes={ordenarPorDocumento(todos.filter((e) => e.cajaId === caja.id))}
         onVolver={() => setAbierta(null)}
       />
     );

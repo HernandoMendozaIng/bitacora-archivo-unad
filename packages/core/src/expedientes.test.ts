@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentoPorPagina, faltantes, interpretarDictado, paginar } from "./expedientes";
+import { documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar } from "./expedientes";
 
 const nombres = (d: { documentos: { nombre: string }[] }) => d.documentos.map((x) => x.nombre);
 const paginas = (d: { documentos: { nombre: string; paginas: number }[] }) =>
@@ -102,5 +102,47 @@ describe("documentoPorPagina", () => {
       { nombre: "Certificado de notas", continua: false },
       { nombre: "Certificado de notas", continua: true },
     ]);
+  });
+});
+
+describe("numero de documento dictado", () => {
+  const casos: [string, string][] = [
+    ["uno cero nueve seis tres siete dos ocho cuatro cinco Mendoza Torres Hernando hasta el ICFES", "1096372845"],
+    ["diez noventa y seis treinta y siete veintiocho cuarenta y cinco Mendoza Torres Hernando hasta el ICFES", "1096372845"],
+    ["mil noventa y seis millones trescientos setenta y dos mil ochocientos cuarenta y cinco Mendoza Torres Hernando hasta el ICFES", "1096372845"],
+    ["1096 millones 372 mil 845 Mendoza Torres Hernando hasta el ICFES", "1096372845"],
+    ["1,096,372,845 Mendoza Torres Hernando hasta el ICFES", "1096372845"],
+    ["cédula 1.096.372.845 Mendoza Torres Hernando hasta el ICFES", "1096372845"],
+    ["número de documento 52 987 614 Gómez Ortiz Laura hasta el acta", "52987614"],
+  ];
+  for (const [dictado, esperado] of casos) {
+    it(`entiende "${dictado.slice(0, 50)}…"`, () => {
+      const d = interpretarDictado(dictado);
+      expect(d.documento).toBe(esperado);
+      expect(d.apellidos).not.toMatch(/\d|cedula|cédula|documento/i);
+    });
+  }
+
+  it("no toca los numeros que no son el documento", () => {
+    expect(numerosEnCifras("adicional una carta y certificado de notas dos páginas")).toBe(
+      "adicional una carta y certificado de notas 2 páginas",
+    );
+  });
+
+  it("toma el nombre dicho antes del numero", () => {
+    const d = interpretarDictado("Mendoza Torres Hernando cédula 1096372845 hasta el ICFES");
+    expect([d.documento, d.apellidos, d.nombres]).toEqual(["1096372845", "Mendoza Torres", "Hernando"]);
+  });
+
+  it("no mete la palabra cedula en los apellidos", () => {
+    const d = interpretarDictado("cédula 1096372845 cédula Mendoza Torres Hernando hasta el ICFES");
+    expect(d.apellidos).toBe("Mendoza Torres");
+  });
+});
+
+describe("ordenarPorDocumento", () => {
+  it("pone arriba el numero mas bajo, comparando como numero", () => {
+    const orden = ordenarPorDocumento([{ documento: "1096372845" }, { documento: "9123456" }, { documento: "52987614" }, { documento: "1005678912" }]);
+    expect(orden.map((e) => e.documento)).toEqual(["9123456", "52987614", "1005678912", "1096372845"]);
   });
 });
