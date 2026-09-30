@@ -56,6 +56,21 @@ cambiarlas:
 firebase deploy --only firestore:rules --project=bitacora-archivo-unad
 ```
 
+Antes de desplegar reglas nuevas, pruébalas contra el emulador (necesita
+Java; en este equipo está en `/opt/homebrew/opt/openjdk`):
+
+```
+npm run test:reglas
+```
+
+Para probar la app completa sin tocar la base real, arranca los emuladores
+y la app apuntando a ellos:
+
+```
+PATH=/opt/homebrew/opt/openjdk/bin:$PATH firebase emulators:start --only auth,firestore --project demo-bitacora
+VITE_EMULADORES=1 npm run dev
+```
+
 ## Despliegue (Vercel)
 
 `vercel.json` ya trae el comando de build y la carpeta de salida. En el

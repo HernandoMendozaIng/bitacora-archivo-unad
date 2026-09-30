@@ -113,3 +113,42 @@ export interface MonitorPublico {
   metas: Meta[];
   cajas: CajaPublica[];
 }
+
+// Quien puede hacer que. "rol" en Usuario es la tipologia del monitor
+// (texto libre para los informes); el permiso real va aqui, en "acceso".
+// - monitor: su bitacora; ve la base y edita solo lo que le asignen.
+// - ryc (Registro y Control): todo, incluso crear usuarios y PIN.
+// - director: solo ve monitoreo y metricas.
+// - desarrollador: la primera cuenta (Hernando). Puede todo y cambia entre
+//   los modos monitor, RyC y director desde su perfil. Nadie mas puede
+//   tener este acceso ni quitarselo.
+export type Acceso = "monitor" | "ryc" | "director" | "desarrollador";
+
+// Las vistas de la app. El desarrollador elige cual usar; los demas usan
+// la de su acceso.
+export type Modo = "monitor" | "ryc" | "director";
+
+export interface Cuenta {
+  uid: string;
+  cedula: string;
+  nombre: string;
+  acceso: Acceso;
+  activo: boolean;
+  creadoEn: string;
+}
+
+export const NOMBRE_ACCESO: Record<Acceso, string> = {
+  monitor: "Monitor",
+  ryc: "Registro y Control",
+  director: "Director",
+  desarrollador: "Desarrollador",
+};
+
+// Los accesos que Registro y Control puede asignar.
+export const ACCESOS_ASIGNABLES: Acceso[] = ["monitor", "ryc", "director"];
+
+// El PIN es la contraseña de la cuenta: 6 digitos, el minimo que exige
+// Firebase para una contraseña.
+export function pinValido(pin: string): boolean {
+  return /^\d{6}$/.test(pin);
+}

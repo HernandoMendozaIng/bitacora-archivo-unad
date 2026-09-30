@@ -1,47 +1,23 @@
-import { useState } from "react";
-import type { Usuario } from "@bitacora/core";
-import { TIPOLOGIA_POR_DEFECTO, crearPerfil, iniciarSesion } from "../lib/sesion";
+import { useEffect, useState } from "react";
+import { pinValido } from "@bitacora/core";
+import { IngresoError, configuracionInicial, ingresar, sistemaIniciado, type Sesion } from "../lib/cuentas";
 
 interface Props {
-  onIngreso: (usuario: Usuario) => void;
+  onIngreso: (sesion: Sesion) => void;
 }
 
-// Entrada de una sola pantalla: cedula, y si no existe perfil se pide el
-// nombre ahi mismo. Nada de contraseñas -entre companeros de la misma
-// oficina eso solo agrega friccion sin sumar mucha seguridad real.
+// Ingreso con cedula + PIN. Las cuentas las crea Registro y Control; la
+// unica excepcion es la configuracion inicial (la cuenta del desarrollador),
+// que aparece solo mientras no exista ninguna cuenta.
 export function Login({ onIngreso }: Props) {
-  const [cedula, setCedula] = useState("");
-  const [nombre, setNombre] = useState("");
-  const [tipologia, setTipologia] = useState(TIPOLOGIA_POR_DEFECTO);
-  const [pidiendoNombre, setPidiendoNombre] = useState(false);
-  const [cargando, setCargando] = useState(false);
+  const [iniciado, setIniciado] = useState<boolean | null>(null);
   const [error, setError] = useState("");
 
-  async function continuar(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
-    const cedulaLimpia = cedula.trim();
-    if (!cedulaLimpia) return;
-    setCargando(true);
-    try {
-      if (pidiendoNombre) {
-        if (!nombre.trim()) return;
-        const usuario = await crearPerfil(cedulaLimpia, nombre.trim(), tipologia.trim());
-        onIngreso(usuario);
-        return;
-      }
-      const usuario = await iniciarSesion(cedulaLimpia);
-      if (usuario) {
-        onIngreso(usuario);
-      } else {
-        setPidiendoNombre(true);
-      }
-    } catch {
-      setError("No pude conectar con la base de datos. Revisa tu conexión e intenta de nuevo.");
-    } finally {
-      setCargando(false);
-    }
-  }
+  useEffect(() => {
+    sistemaIniciado()
+      .then(setIniciado)
+      .catch(() => setError("No pude conectar con la base de datos. Revisa tu conexión y recarga."));
+  }, []);
 
   return (
     <main className="login">
@@ -49,59 +25,119 @@ export function Login({ onIngreso }: Props) {
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div className="eyebrow">Registro documental · UNAD</div>
           <h1>Bitácora de Archivo</h1>
-          <p className="hint" style={{ margin: 0 }}>
-            Entra con tu número de cédula. Si es tu primera vez, te pediremos tu nombre.
-          </p>
         </div>
-        <form className="form" onSubmit={continuar}>
-          <div className="field">
-            <label htmlFor="cedula">Número de cédula</label>
-            <input
-              id="cedula"
-              value={cedula}
-              onChange={(e) => {
-                setCedula(e.target.value);
-                setPidiendoNombre(false);
-              }}
-              inputMode="numeric"
-              autoComplete="username"
-              autoFocus
-              required
-            />
-          </div>
-          {pidiendoNombre && (
-            <div className="field">
-              <label htmlFor="nombre">No encontré esa cédula. ¿Cómo te llamas?</label>
-              <input
-                id="nombre"
-                value={nombre}
-                onChange={(e) => setNombre(e.target.value)}
-                placeholder="Nombre completo"
-                autoComplete="name"
-                autoFocus
-                required
-              />
-            </div>
-          )}
-          {pidiendoNombre && (
-            <div className="field">
-              <label htmlFor="tipologia">Tipología de monitor</label>
-              <input
-                id="tipologia"
-                value={tipologia}
-                onChange={(e) => setTipologia(e.target.value)}
-                maxLength={120}
-                required
-              />
-              <span className="hint">Cámbiala si tu monitoría no es de acompañamiento estudiantil.</span>
-            </div>
-          )}
-          {error && <div className="error-msg">{error}</div>}
-          <button className="btn-primary" type="submit" disabled={cargando}>
-            {cargando ? "Entrando…" : pidiendoNombre ? "Crear perfil y entrar" : "Entrar"}
-          </button>
-        </form>
+        {error && <div className="error-msg">{error}</div>}
+        {iniciado === null && !error && <p className="hint">Cargando…</p>}
+        {iniciado === true && <FormIngreso onIngreso={onIngreso} />}
+        {iniciado === false && <FormInicial onIngreso={onIngreso} />}
       </div>
     </main>
+  );
+}
+
+function FormIngreso({ onIngreso }: Props) {
+  const [cedula, setCedula] = useState("");
+  const [pin, setPin] = useState("");
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState("");
+
+  async function continuar(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    const c = cedula.replace(/\D/g, "");
+    if (!c) return setError("Escribe tu número de cédula.");
+    if (!pinValido(pin)) return setError("El PIN tiene 6 dígitos.");
+    setCargando(true);
+    try {
+      onIngreso(await ingresar(c, pin));
+    } catch (err) {
+      setError(err instanceof IngresoError ? err.message : "No pude conectar. Intenta de nuevo.");
+      setCargando(false);
+    }
+  }
+
+  return (
+    <form className="form" onSubmit={continuar}>
+      <p className="hint" style={{ margin: 0 }}>Entra con tu cédula y tu PIN de 6 dígitos.</p>
+      <div className="field">
+        <label htmlFor="cedula">Número de cédula</label>
+        <input id="cedula" value={cedula} onChange={(e) => setCedula(e.target.value)} inputMode="numeric" autoComplete="username" autoFocus />
+      </div>
+      <div className="field">
+        <label htmlFor="pin">PIN</label>
+        <input
+          id="pin"
+          value={pin}
+          onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+          type="password"
+          inputMode="numeric"
+          autoComplete="current-password"
+        />
+        <span className="hint">¿No tienes PIN o lo olvidaste? Pídeselo a Registro y Control.</span>
+      </div>
+      {error && <div className="error-msg">{error}</div>}
+      <button className="btn-primary" type="submit" disabled={cargando}>
+        {cargando ? "Entrando…" : "Entrar"}
+      </button>
+    </form>
+  );
+}
+
+function FormInicial({ onIngreso }: Props) {
+  const [cedula, setCedula] = useState("");
+  const [nombre, setNombre] = useState("");
+  const [pin, setPin] = useState("");
+  const [pin2, setPin2] = useState("");
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState("");
+
+  async function crear(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    const c = cedula.replace(/\D/g, "");
+    if (!c || !nombre.trim()) return setError("Escribe la cédula y el nombre.");
+    if (!pinValido(pin)) return setError("El PIN debe tener 6 dígitos.");
+    if (pin !== pin2) return setError("Los PIN no coinciden.");
+    setCargando(true);
+    try {
+      onIngreso(await configuracionInicial({ cedula: c, nombre: nombre.trim(), tipologia: "Monitor de acompañamiento estudiantil", pin }));
+    } catch (err) {
+      setError(err instanceof IngresoError ? err.message : "No se pudo crear la cuenta.");
+      setCargando(false);
+    }
+  }
+
+  return (
+    <form className="form" onSubmit={crear}>
+      <div className="aviso">
+        <span>
+          <strong>Configuración inicial.</strong> Crea la cuenta del desarrollador, con acceso completo. Desde ella se
+          crean las cuentas de Registro y Control, el director y los monitores. Si esa cédula ya usaba la bitácora,
+          conserva todos sus datos.
+        </span>
+      </div>
+      <div className="field">
+        <label htmlFor="ini-cedula">Cédula</label>
+        <input id="ini-cedula" value={cedula} onChange={(e) => setCedula(e.target.value)} inputMode="numeric" />
+      </div>
+      <div className="field">
+        <label htmlFor="ini-nombre">Nombre completo</label>
+        <input id="ini-nombre" value={nombre} onChange={(e) => setNombre(e.target.value)} autoComplete="name" />
+      </div>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="ini-pin">PIN (6 dígitos)</label>
+          <input id="ini-pin" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} autoComplete="new-password" />
+        </div>
+        <div className="field">
+          <label htmlFor="ini-pin2">Repite el PIN</label>
+          <input id="ini-pin2" type="password" inputMode="numeric" value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, "").slice(0, 6))} autoComplete="new-password" />
+        </div>
+      </div>
+      {error && <div className="error-msg">{error}</div>}
+      <button className="btn-primary" type="submit" disabled={cargando}>
+        {cargando ? "Creando…" : "Crear cuenta del desarrollador"}
+      </button>
+    </form>
   );
 }

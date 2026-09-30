@@ -1,27 +1,98 @@
 rules_version = '2';
 
-// No hay contraseña por diseño -entramos con la cédula, sin más- así que la
-// primera cerca es exigir una sesión anónima de Firebase (la app la abre
-// sola antes de dejar entrar a nadie). Eso saca del medio a cualquiera que
-// le pegue directo a Firestore sin pasar por la app; entre compañeros que ya
-// conocen su propia cédula, confío en que cada quien entra a lo suyo.
+// Cada persona entra con cédula + PIN: por dentro es una cuenta de Firebase
+// (correo interno + PIN como contraseña) y "cuentas/{uid}" dice quién es y
+// qué acceso tiene. Estas reglas usan eso para decidir:
+// - Monitor: ve lo del equipo y edita solo lo suyo.
+// - Registro y Control (ryc): ve y edita todo, y crea las cuentas.
+// - Director: ve todo, no edita nada.
+// - Desarrollador (Hernando, la primera cuenta): todo lo de RyC, y nadie
+//   más puede asignar ni quitar ese acceso.
+// Antes de ingresar solo hay una sesión anónima, que alcanza para saber si
+// el sistema ya fue configurado y para buscar el acceso de una cédula.
 //
-// Encima de eso:
-// - Nadie puede LISTAR la colección de usuarios: para abrir un perfil hay que
-//   conocer la cédula exacta. Así las cédulas del equipo no quedan a la vista
-//   de cualquiera que abra la consola del navegador. El directorio
-//   "monitores" sí se lista -es lo que vincula al equipo- y por eso solo
-//   lleva nombre, tipología y avance, nunca la cédula.
-// - Cada documento se valida campo por campo, para que un error de la app o
-//   una escritura a mano no deje carpetas en NaN o fechas mal formadas.
-//
-// Si esto llegara a manejar datos más sensibles, aquí es donde habría que
-// subirle el nivel a un login de verdad.
+// Además, cada documento se valida campo por campo para que un error de la
+// app o una escritura a mano no deje carpetas en NaN o fechas mal formadas.
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
     function autenticado() {
       return request.auth != null;
+    }
+
+    function rutaCuenta() {
+      return /databases/$(database)/documents/cuentas/$(request.auth.uid);
+    }
+
+    function conCuenta() {
+      return request.auth != null && exists(rutaCuenta()) && get(rutaCuenta()).data.activo == true;
+    }
+
+    function acceso() {
+      return get(rutaCuenta()).data.acceso;
+    }
+
+    function esRyc() {
+      return conCuenta() && acceso() in ['ryc', 'desarrollador'];
+    }
+
+    function esDesarrollador() {
+      return conCuenta() && acceso() == 'desarrollador';
+    }
+
+    function esDirector() {
+      return conCuenta() && acceso() == 'director';
+    }
+
+    function esDueno(cedula) {
+      return conCuenta() && get(rutaCuenta()).data.cedula == cedula;
+    }
+
+    function puedeEditar(cedula) {
+      return esDueno(cedula) || esRyc();
+    }
+
+    // Dueño de un id público (directorio y firmas): el que figura en su perfil.
+    function esMiIdPublico(id) {
+      return conCuenta()
+        && get(/databases/$(database)/documents/usuarios/$(get(rutaCuenta()).data.cedula)).data.idPublico == id;
+    }
+
+    // Configuración inicial: la cuenta del desarrollador se crea a sí
+    // misma, y solo en la misma escritura que marca el sistema como iniciado.
+    function arranque() {
+      let iniciado = /databases/$(database)/documents/config/iniciado;
+      return request.auth != null
+        && !exists(iniciado)
+        && existsAfter(iniciado)
+        && getAfter(rutaCuenta()).data.acceso == 'desarrollador';
+    }
+
+    // Una cuenta recién creada (antes de tener documento en "cuentas") puede
+    // leer el perfil de su propia cédula, para enlazarlo sin pisarlo. La
+    // cédula va en el correo interno: "<cedula>.v1@...".
+    function esMiCorreo(cedula) {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email.split('@')[0].split('\\.')[0] == cedula;
+    }
+
+    // El acceso de desarrollador solo lo toca el desarrollador (o el arranque).
+    function tocaDesarrollador() {
+      return request.resource.data.acceso == 'desarrollador'
+        || (resource != null && resource.data.acceso == 'desarrollador');
+    }
+
+    function cuentaValida(uid) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['uid', 'cedula', 'nombre', 'acceso', 'activo', 'creadoEn'])
+        && d.uid == uid
+        && textoCorto(d.cedula, 20)
+        && textoCorto(d.nombre, 120)
+        && d.acceso in ['monitor', 'ryc', 'director', 'desarrollador']
+        && d.activo is bool
+        && d.creadoEn is string;
     }
 
     function esFecha(v) {
@@ -118,42 +189,72 @@ service cloud.firestore {
         && d.creadoEn is string;
     }
 
-    match /usuarios/{cedula} {
+    match /config/iniciado {
       allow get: if autenticado();
-      allow create, update: if autenticado() && usuarioValido(cedula);
+      allow create: if arranque();
+    }
+
+    match /cuentas/{uid} {
+      allow get: if (autenticado() && request.auth.uid == uid) || esRyc() || esDirector();
+      allow list: if esRyc() || esDirector();
+      allow create: if cuentaValida(uid)
+        && ((esRyc() && (!tocaDesarrollador() || esDesarrollador())) || (arranque() && request.auth.uid == uid));
+      allow update: if esRyc() && cuentaValida(uid) && (!tocaDesarrollador() || esDesarrollador());
+      allow delete: if esRyc() && (resource.data.acceso != 'desarrollador' || esDesarrollador());
+    }
+
+    // Correo interno de cada cédula: se consulta antes de ingresar (con la
+    // sesión anónima), pero no se puede listar.
+    match /accesos/{cedula} {
+      allow get: if autenticado();
+      allow create, update: if (esRyc() || arranque())
+        && request.resource.data.keys().hasOnly(['correo', 'uid'])
+        && textoCorto(request.resource.data.correo, 120);
+      allow delete: if esRyc();
+    }
+
+    match /usuarios/{cedula} {
+      allow get: if conCuenta() || esMiCorreo(cedula);
+      allow list: if esRyc() || esDirector();
+      allow create, update: if (puedeEditar(cedula) || arranque()) && usuarioValido(cedula);
 
       match /cajas/{cajaId} {
-        allow read, delete: if autenticado();
-        allow create, update: if autenticado() && cajaValida(cedula, cajaId);
+        allow read: if conCuenta();
+        allow delete: if puedeEditar(cedula);
+        allow create, update: if puedeEditar(cedula) && cajaValida(cedula, cajaId);
       }
 
       match /registros/{fecha} {
-        allow read, delete: if autenticado();
-        allow create, update: if autenticado() && registroValido(fecha);
+        allow read: if conCuenta();
+        allow delete: if puedeEditar(cedula);
+        allow create, update: if puedeEditar(cedula) && registroValido(fecha);
       }
 
       match /expedientes/{id} {
-        allow read, delete: if autenticado();
-        allow create, update: if autenticado() && expedienteValido();
+        allow read: if conCuenta();
+        allow delete: if puedeEditar(cedula);
+        allow create, update: if puedeEditar(cedula) && expedienteValido();
       }
 
       match /metas/{id} {
-        allow read, delete: if autenticado();
-        allow create, update: if autenticado() && metaValida(id);
+        allow read: if conCuenta();
+        allow delete: if puedeEditar(cedula);
+        allow create, update: if puedeEditar(cedula) && metaValida(id);
       }
     }
 
-    // Aqui si se permite listar: es lo que hace posible que la app vincule
-    // sola a quienes trabajan la misma vigencia. Por eso no hay cedulas.
+    // Aqui si se permite listar: es lo que vincula al equipo y alimenta el
+    // monitoreo. Por eso no lleva cédulas.
     match /monitores/{id} {
-      allow read: if autenticado();
-      allow create, update: if autenticado() && monitorValido(id);
+      allow read: if conCuenta();
+      allow create, update: if (esMiIdPublico(id) || esRyc()) && monitorValido(id);
     }
 
     // Firma de cada monitor: un PNG chico en data URL (la app lo achica).
     match /firmas/{id} {
-      allow read, delete: if autenticado();
-      allow create, update: if autenticado()
+      allow read: if conCuenta();
+      allow delete: if esMiIdPublico(id) || esRyc();
+      allow create, update: if (esMiIdPublico(id) || esRyc())
         && request.resource.data.keys().hasOnly(['id', 'png'])
         && request.resource.data.id == id
         && request.resource.data.png is string

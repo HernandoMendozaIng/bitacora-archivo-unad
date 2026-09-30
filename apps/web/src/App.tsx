@@ -1,49 +1,72 @@
-import { useEffect, useState } from "react";
-import type { Caja, Meta, RegistroDiario, Usuario } from "@bitacora/core";
+import { useEffect, useRef, useState } from "react";
+import type { Caja, Meta, Modo, RegistroDiario, Usuario } from "@bitacora/core";
 import { esSabado, hoyStr } from "@bitacora/core";
 import { Login } from "./components/Login";
 import { StatTiles } from "./components/StatTiles";
 import { AvanceGrupos } from "./components/AvanceGrupos";
 import { Perfil } from "./components/Perfil";
+import { Encabezado } from "./components/Encabezado";
 import { HoyPanel } from "./components/HoyPanel";
 import { Historial } from "./components/Historial";
 import { Informe } from "./components/Informe";
 import { Expedientes } from "./components/Expedientes";
-import { cedulaGuardada, cerrarSesion, buscarUsuario } from "./lib/sesion";
-import { entrarAnonimo } from "./firebase";
+import { PanelRyc } from "./components/PanelRyc";
+import { PanelDirector } from "./components/PanelDirector";
+import { escucharSesion, salir, type Sesion } from "./lib/cuentas";
 import { asignarIdPublico, escucharCajas, escucharMetas, escucharRegistroHoy } from "./lib/repo";
 import { nuevoIdPublico, tieneExpedientes } from "./lib/firma";
 import { useEquipo } from "./lib/useEquipo";
+import { ContextoModo, guardarModo, modoGuardado } from "./lib/modo";
 
 type Vista = "hoy" | "historial" | "informe" | "expedientes";
 
+// Cada acceso tiene su propia pantalla: el monitor su bitacora, Registro y
+// Control su panel de administracion, y el Director el monitoreo.
 export default function App() {
-  const [usuario, setUsuario] = useState<Usuario | null | "cargando">("cargando");
+  const [sesion, setSesion] = useState<Sesion | null | "cargando">("cargando");
+
+  // La sesion guardada solo se toma al abrir la app. Despues mandan el
+  // ingreso y el "Salir": al crear una cuenta, Firebase avisa del cambio
+  // de sesion antes de que la cuenta este guardada, y ese aviso no debe
+  // devolver a la pantalla de ingreso.
+  useEffect(() => escucharSesion((s) => setSesion((previa) => (previa === "cargando" ? s : previa))), []);
+
+  if (sesion === "cargando") return <div className="cargando">Cargando…</div>;
+  if (!sesion) return <Login onIngreso={setSesion} />;
+  return <ConSesion sesion={sesion} onSesion={setSesion} />;
+}
+
+function ConSesion({ sesion, onSesion }: { sesion: Sesion; onSesion: (s: Sesion | null) => void }) {
+  const esDesarrollador = sesion.cuenta.acceso === "desarrollador";
+  const [modoElegido, setModoElegido] = useState<Modo>(modoGuardado);
+  const modo: Modo = esDesarrollador ? modoElegido : (sesion.cuenta.acceso as Modo);
+  const contexto = {
+    modo,
+    puedeCambiar: esDesarrollador,
+    cambiar: (m: Modo) => { guardarModo(m); setModoElegido(m); },
+  };
+
+  const cerrar = () => { salir().finally(() => onSesion(null)); };
+  const conUsuario = (usuario: Usuario) => onSesion({ ...sesion, usuario });
+  return (
+    <ContextoModo.Provider value={contexto}>
+      {modo === "ryc" && <PanelRyc sesion={sesion} onSalir={cerrar} onUsuario={conUsuario} />}
+      {modo === "director" && <PanelDirector sesion={sesion} onSalir={cerrar} onUsuario={conUsuario} />}
+      {modo === "monitor" && <AppMonitor usuario={sesion.usuario} onUsuario={conUsuario} onSalir={cerrar} />}
+    </ContextoModo.Provider>
+  );
+}
+
+function AppMonitor({ usuario, onUsuario, onSalir }: { usuario: Usuario; onUsuario: (u: Usuario) => void; onSalir: () => void }) {
   const [cajas, setCajas] = useState<Caja[]>([]);
   const [metas, setMetas] = useState<Meta[]>([]);
   const [cargado, setCargado] = useState({ cajas: false, metas: false });
   const [registroHoy, setRegistroHoy] = useState<RegistroDiario | null>(null);
 
-  // Si ya habia una cedula guardada en este navegador, entro directo sin
-  // pedirla de nuevo -el login por cedula es para identificarme una vez,
-  // no para repetirlo cada dia.
-  useEffect(() => {
-    const cedula = cedulaGuardada();
-    if (!cedula) {
-      setUsuario(null);
-      return;
-    }
-    entrarAnonimo()
-      .then(() => buscarUsuario(cedula))
-      .then((u) => setUsuario(u))
-      .catch(() => setUsuario(null));
-  }, []);
-
   // Me suscribo por cedula, no por el objeto usuario: asi asignarle el id
   // publico o cambiar la tipologia no corta y reabre las escuchas.
-  const cedula = usuario && usuario !== "cargando" ? usuario.cedula : null;
+  const cedula = usuario.cedula;
   useEffect(() => {
-    if (!cedula) return;
     setCargado({ cajas: false, metas: false });
     const detenerCajas = escucharCajas(cedula, (c) => {
       setCajas(c);
@@ -63,16 +86,16 @@ export default function App() {
 
   // Los perfiles creados antes del directorio del equipo no tienen id
   // publico: se lo asigno la primera vez que entran con esta version.
+  const asignando = useRef(false);
   useEffect(() => {
-    if (!usuario || usuario === "cargando" || usuario.idPublico) return;
+    if (usuario.idPublico || asignando.current) return;
+    asignando.current = true;
     const idPublico = nuevoIdPublico();
     asignarIdPublico(usuario.cedula, idPublico)
-      .then(() => setUsuario({ ...usuario, idPublico }))
+      .then(() => onUsuario({ ...usuario, idPublico }))
       .catch(() => {});
-  }, [usuario]);
+  }, [usuario, onUsuario]);
 
-  if (usuario === "cargando") return <div className="cargando">Cargando…</div>;
-  if (!usuario) return <Login onIngreso={setUsuario} />;
   return (
     <Tablero
       usuario={usuario}
@@ -80,7 +103,8 @@ export default function App() {
       metas={metas}
       datosListos={cargado.cajas && cargado.metas}
       registroHoy={registroHoy}
-      onUsuario={setUsuario}
+      onUsuario={onUsuario}
+      onSalir={onSalir}
     />
   );
 }
@@ -91,12 +115,13 @@ interface PropsTablero {
   metas: Meta[];
   datosListos: boolean;
   registroHoy: RegistroDiario | null;
-  onUsuario: (u: Usuario | null) => void;
+  onUsuario: (u: Usuario) => void;
+  onSalir: () => void;
 }
 
 // Separado de App para poder usar el hook del equipo, que necesita un
 // usuario ya cargado.
-function Tablero({ usuario, cajas, metas, datosListos, registroHoy, onUsuario }: PropsTablero) {
+function Tablero({ usuario, cajas, metas, datosListos, registroHoy, onUsuario, onSalir }: PropsTablero) {
   const [vista, setVista] = useState<Vista>("hoy");
   const [editandoPerfil, setEditandoPerfil] = useState(false);
   const [conExpedientes, setConExpedientes] = useState(false);
@@ -120,25 +145,7 @@ function Tablero({ usuario, cajas, metas, datosListos, registroHoy, onUsuario }:
 
   return (
     <div className="wrap">
-      <header className="app-header">
-        <div className="titulo">
-          <div className="eyebrow">Registro documental · UNAD</div>
-          <h1>Bitácora de Archivo</h1>
-        </div>
-        <div className="usuario-chip">
-          <div className="avatar" aria-hidden>{iniciales(usuario.nombre)}</div>
-          <div className="datos">
-            <span className="nombre">{usuario.nombre}</span>
-            <span className="rol">{usuario.rol}</span>
-          </div>
-          <button className="btn-text btn-sm" onClick={() => setEditandoPerfil(true)}>
-            Perfil
-          </button>
-          <button className="btn-text btn-sm" onClick={() => { cerrarSesion(); onUsuario(null); }}>
-            Salir
-          </button>
-        </div>
-      </header>
+      <Encabezado usuario={usuario} detalle={usuario.rol} onPerfil={() => setEditandoPerfil(true)} onSalir={onSalir} />
 
       {esSabado(hoyStr()) && vista !== "informe" && (
         <div className="aviso">
@@ -194,7 +201,3 @@ function Tablero({ usuario, cajas, metas, datosListos, registroHoy, onUsuario }:
   );
 }
 
-function iniciales(nombre: string) {
-  const partes = nombre.trim().split(/\s+/);
-  return ((partes[0]?.[0] ?? "") + (partes[1]?.[0] ?? "")).toUpperCase();
-}

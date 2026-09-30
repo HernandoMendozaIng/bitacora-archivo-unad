@@ -82,6 +82,10 @@ h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
 }
 
 .hint { font-size: 13px; color: var(--ink-faint); }
+.ok-msg {
+  font-size: 13.5px; color: var(--success); background: var(--success-tint);
+  border-radius: var(--radius-sm); padding: 9px 12px;
+}
 .error-msg {
   font-size: 13.5px;
   color: var(--danger);
@@ -139,6 +143,18 @@ h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
 /* ---------- Cifras ---------- */
 
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.stats.cuatro { grid-template-columns: repeat(4, 1fr); }
+.monitoreo { display: flex; flex-direction: column; gap: 20px; }
+.selector-chico {
+  font-family: inherit; font-size: 14px; padding: 6px 8px; border-radius: 6px;
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+}
+.aviso-pin {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  background: var(--success-tint); border-left: 3px solid var(--success);
+  border-radius: var(--radius); padding: 14px 16px; font-size: 14px;
+}
+.aviso-pin .pin { font-size: 20px; font-weight: 700; letter-spacing: 0.12em; color: var(--success); }
 .stat {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -325,6 +341,13 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 }
 .alerta-duplicado p { margin: 0; }
 
+.entrada-pin {
+  font-family: inherit; font-size: 16px; width: 130px;
+  background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 7px 10px;
+}
+.selector-modo { align-self: stretch; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.selector-modo .tab { white-space: normal; }
 .etiqueta-campo { font-size: 13px; color: var(--ink-soft); font-weight: 500; }
 .firma-perfil {
   display: grid; place-items: center; min-height: 96px; padding: 10px;
@@ -510,6 +533,8 @@ dialog.modal::backdrop { background: rgba(10, 18, 30, 0.5); backdrop-filter: blu
   .usuario-chip .btn-text:first-of-type { margin-left: auto; }
   .stats { grid-template-columns: 1fr 1fr; }
   .stats .stat:last-child { grid-column: 1 / -1; }
+  .stats.cuatro { grid-template-columns: 1fr 1fr; }
+  .stats.cuatro .stat:last-child { grid-column: auto; }
   .metas { grid-template-columns: 1fr 1fr; }
   .card { padding: 20px; }
   .form-grid, .form-grid.tres { grid-template-columns: 1fr; }
