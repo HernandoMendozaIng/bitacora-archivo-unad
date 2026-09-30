@@ -4,3 +4,4 @@ export * from "./report";
 export * from "./periodo";
 export * from "./equipo";
 export * from "./expedientes";
+export * from "./registro";

@@ -1,0 +1,168 @@
+import {
+  FieldPath,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  query,
+  runTransaction,
+  setDoc,
+  where,
+  writeBatch,
+  type Unsubscribe,
+} from "firebase/firestore";
+import type { CambioCampo, ExpedienteBase } from "@bitacora/core";
+import { cambiosExpediente, claveExpediente, mezclarImportacion, unirCatalogo } from "@bitacora/core";
+import { db } from "../firebase";
+
+// La base institucional va por vigencia y, dentro, en un bloque por caja de
+// origen: base/{vigencia}/bloques/{cajaOrigen} con un mapa de expedientes.
+// Asi abrir una vigencia son ~50-75 lecturas y no 2.000 (el plan gratuito
+// de Firebase da 50.000 lecturas al dia para todo el equipo).
+
+export interface Vigencia {
+  vigencia: number;
+  expedientes: number;
+  importadoEn: string;
+  importadoPor: string;
+}
+
+interface Bloque {
+  vigencia: number;
+  cajaOrigen: string;
+  expedientes: Record<string, ExpedienteBase>;
+}
+
+export interface Autor {
+  cedula: string;
+  nombre: string;
+}
+
+export interface EntradaLog {
+  id?: string;
+  vigencia: number;
+  documento: string;
+  en: string;
+  porCedula: string;
+  porNombre: string;
+  accion: string;
+  cambios: CambioCampo[];
+}
+
+const bloquesCol = (vigencia: number) => collection(db, "base", String(vigencia), "bloques");
+const bloqueDoc = (vigencia: number, caja: string) => doc(db, "base", String(vigencia), "bloques", caja);
+
+export function escucharVigencias(onCambio: (v: Vigencia[]) => void): Unsubscribe {
+  return onSnapshot(collection(db, "base"), (snap) =>
+    onCambio(snap.docs.map((d) => d.data() as Vigencia).sort((a, b) => b.vigencia - a.vigencia)),
+  );
+}
+
+export function escucharBase(vigencia: number, onCambio: (e: ExpedienteBase[]) => void): Unsubscribe {
+  return onSnapshot(bloquesCol(vigencia), (snap) =>
+    onCambio(snap.docs.flatMap((d) => Object.values((d.data() as Bloque).expedientes ?? {}))),
+  );
+}
+
+export function escucharCatalogo(onCambio: (tipos: string[]) => void): Unsubscribe {
+  return onSnapshot(doc(db, "catalogo", "documentos"), (snap) => onCambio((snap.data()?.tipos as string[]) ?? []));
+}
+
+export interface ResultadoImportacion {
+  bloques: number;
+  agregados: number;
+  reemplazados: number;
+  conservados: number;
+}
+
+// Pobla la base desde el Excel: toda la vigencia o solo algunas cajas de
+// origen. Lo que ya se edito en la app se conserva; el resto se toma del
+// Excel. Tambien suma al catalogo los tipos documentales de su hoja Listas.
+export async function importarBase(
+  vigencia: number,
+  expedientes: ExpedienteBase[],
+  catalogo: string[],
+  quien: Autor,
+  onProgreso?: (hechos: number, total: number) => void,
+): Promise<ResultadoImportacion> {
+  const porCaja = new Map<string, ExpedienteBase[]>();
+  for (const e of expedientes) {
+    const grupo = porCaja.get(e.cajaOrigen) ?? [];
+    grupo.push(e);
+    porCaja.set(e.cajaOrigen, grupo);
+  }
+  const resultado: ResultadoImportacion = { bloques: porCaja.size, agregados: 0, reemplazados: 0, conservados: 0 };
+  const cajas = [...porCaja.keys()];
+  let hechos = 0;
+  // De a 20 bloques por escritura: cada uno pesa unos 20 KB.
+  for (let i = 0; i < cajas.length; i += 20) {
+    const tanda = cajas.slice(i, i + 20);
+    const previos = await Promise.all(tanda.map((c) => getDoc(bloqueDoc(vigencia, c))));
+    const batch = writeBatch(db);
+    tanda.forEach((caja, j) => {
+      const existentes = Object.values((previos[j].data() as Bloque | undefined)?.expedientes ?? {});
+      const m = mezclarImportacion(existentes, porCaja.get(caja)!);
+      resultado.agregados += m.agregados;
+      resultado.reemplazados += m.reemplazados;
+      resultado.conservados += m.conservados;
+      const bloque: Bloque = {
+        vigencia,
+        cajaOrigen: caja,
+        expedientes: Object.fromEntries(m.expedientes.map((e) => [claveExpediente(e.documento), e])),
+      };
+      batch.set(bloqueDoc(vigencia, caja), bloque);
+    });
+    await batch.commit();
+    hechos += tanda.length;
+    onProgreso?.(hechos, cajas.length);
+  }
+
+  // Resumen de la vigencia, contando todo lo que quedo (tambien los bloques
+  // que no se tocaron en esta importacion).
+  const todos = await getDocs(bloquesCol(vigencia));
+  const total = todos.docs.reduce((s, d) => s + Object.keys((d.data() as Bloque).expedientes ?? {}).length, 0);
+  const resumen: Vigencia = { vigencia, expedientes: total, importadoEn: new Date().toISOString(), importadoPor: quien.nombre };
+  await setDoc(doc(db, "base", String(vigencia)), resumen);
+
+  if (catalogo.length) {
+    const actual = await getDoc(doc(db, "catalogo", "documentos"));
+    await setDoc(doc(db, "catalogo", "documentos"), { tipos: unirCatalogo((actual.data()?.tipos as string[]) ?? [], catalogo) });
+  }
+  return resultado;
+}
+
+// Guarda los cambios de un expediente y deja constancia en el log de quien
+// cambio que. Va en una transaccion sobre el bloque para no pisar lo que
+// otra persona haya guardado en otro expediente de la misma caja.
+export async function guardarExpedienteBase(vigencia: number, antes: ExpedienteBase, despues: ExpedienteBase, quien: Autor) {
+  const cambios = cambiosExpediente(antes, despues);
+  if (!cambios.length) return;
+  const en = new Date().toISOString();
+  const clave = claveExpediente(antes.documento);
+  const entrada: EntradaLog = {
+    vigencia,
+    documento: antes.documento,
+    en,
+    porCedula: quien.cedula,
+    porNombre: quien.nombre,
+    accion: "Edición",
+    cambios,
+  };
+  // El cambio y su registro en el log van juntos: o quedan los dos o ninguno.
+  await runTransaction(db, async (tx) => {
+    const ref = bloqueDoc(vigencia, antes.cajaOrigen);
+    const snap = await tx.get(ref);
+    const bloque = snap.data() as Bloque | undefined;
+    if (!bloque?.expedientes?.[clave]) throw new Error("El expediente ya no está en la base.");
+    tx.update(ref, new FieldPath("expedientes", clave), { ...despues, actualizadoEn: en, actualizadoPor: quien.nombre });
+    tx.set(doc(collection(db, "log")), entrada);
+  });
+}
+
+export function escucharLog(vigencia: number, documento: string, onCambio: (log: EntradaLog[]) => void): Unsubscribe {
+  const q = query(collection(db, "log"), where("vigencia", "==", vigencia), where("documento", "==", documento));
+  return onSnapshot(q, (snap) =>
+    onCambio(snap.docs.map((d) => ({ ...(d.data() as EntradaLog), id: d.id })).sort((a, b) => b.en.localeCompare(a.en))),
+  );
+}

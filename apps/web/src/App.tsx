@@ -10,6 +10,7 @@ import { HoyPanel } from "./components/HoyPanel";
 import { Historial } from "./components/Historial";
 import { Informe } from "./components/Informe";
 import { Expedientes } from "./components/Expedientes";
+import { BaseExpedientes } from "./components/BaseExpedientes";
 import { PanelRyc } from "./components/PanelRyc";
 import { PanelDirector } from "./components/PanelDirector";
 import { escucharSesion, salir, type Sesion } from "./lib/cuentas";
@@ -18,7 +19,7 @@ import { nuevoIdPublico, tieneExpedientes } from "./lib/firma";
 import { useEquipo } from "./lib/useEquipo";
 import { ContextoModo, guardarModo, modoGuardado } from "./lib/modo";
 
-type Vista = "hoy" | "historial" | "informe" | "expedientes";
+type Vista = "hoy" | "historial" | "informe" | "expedientes" | "base";
 
 // Cada acceso tiene su propia pantalla: el monitor su bitacora, Registro y
 // Control su panel de administracion, y el Director el monitoreo.
@@ -141,6 +142,7 @@ function Tablero({ usuario, cajas, metas, datosListos, registroHoy, onUsuario, o
     { id: "historial", texto: "Historial" },
     { id: "informe", texto: "Informe" },
     ...(conExpedientes ? [{ id: "expedientes" as const, texto: "Expedientes" }] : []),
+    { id: "base", texto: "Base" },
   ];
 
   return (
@@ -189,6 +191,9 @@ function Tablero({ usuario, cajas, metas, datosListos, registroHoy, onUsuario, o
       )}
       {vista === "informe" && <Informe usuario={usuario} cajas={cajas} metas={metas} equipo={equipo} />}
       {vista === "expedientes" && conExpedientes && <Expedientes cedula={usuario.cedula} cajas={cajas} />}
+      {vista === "base" && (
+        <BaseExpedientes autor={{ cedula: usuario.cedula, nombre: usuario.nombre }} puedeEditar={false} puedeImportar={false} />
+      )}
       {editandoPerfil && (
         <Perfil
           usuario={usuario}

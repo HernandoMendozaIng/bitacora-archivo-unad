@@ -12,6 +12,7 @@ import {
 } from "../lib/cuentas";
 import { Encabezado } from "./Encabezado";
 import { Monitoreo } from "./Monitoreo";
+import { BaseExpedientes } from "./BaseExpedientes";
 import { Perfil } from "./Perfil";
 
 interface Props {
@@ -20,11 +21,12 @@ interface Props {
   onUsuario: (u: Usuario) => void;
 }
 
-type Vista = "usuarios" | "monitoreo";
+type Vista = "usuarios" | "base" | "monitoreo";
+const NOMBRE_VISTA: Record<Vista, string> = { usuarios: "Usuarios", base: "Base", monitoreo: "Monitoreo" };
 
-// Registro y Control administra: crea las cuentas y los PIN, y ve el mismo
-// monitoreo que el Director. (La base de expedientes, las metas y las
-// asignaciones llegan en las siguientes etapas.)
+// Registro y Control administra: crea las cuentas y los PIN, importa y
+// edita la base de historias academicas, y ve el mismo monitoreo que el
+// Director. (Las metas y las asignaciones llegan en la etapa siguiente.)
 export function PanelRyc({ sesion, onSalir, onUsuario }: Props) {
   const [vista, setVista] = useState<Vista>("usuarios");
   const [perfil, setPerfil] = useState(false);
@@ -38,13 +40,20 @@ export function PanelRyc({ sesion, onSalir, onUsuario }: Props) {
         onSalir={onSalir}
       />
       <nav className="tabs" role="tablist" aria-label="Secciones">
-        {(["usuarios", "monitoreo"] as Vista[]).map((v) => (
+        {(Object.keys(NOMBRE_VISTA) as Vista[]).map((v) => (
           <button key={v} role="tab" className="tab" aria-selected={vista === v} onClick={() => setVista(v)}>
-            {v === "usuarios" ? "Usuarios" : "Monitoreo"}
+            {NOMBRE_VISTA[v]}
           </button>
         ))}
       </nav>
       {vista === "usuarios" && <Usuarios yo={sesion.cuenta} />}
+      {vista === "base" && (
+        <BaseExpedientes
+          autor={{ cedula: sesion.cuenta.cedula, nombre: sesion.usuario.nombre }}
+          puedeEditar
+          puedeImportar
+        />
+      )}
       {vista === "monitoreo" && <Monitoreo />}
       {perfil && <Perfil usuario={sesion.usuario} firma={undefined} onCerrar={() => setPerfil(false)} onGuardado={onUsuario} />}
     </div>

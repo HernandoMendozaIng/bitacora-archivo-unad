@@ -210,6 +210,42 @@ describe("monitor", () => {
   });
 });
 
+describe("base institucional y log", () => {
+  beforeEach(sembrar);
+  const bloque = { vigencia: 2021, cajaOrigen: "45", expedientes: { "123": { documento: "123" } } };
+  const entrada = (cedula: string) => ({
+    vigencia: 2021, documento: "321", en: ahora, porCedula: cedula, porNombre: "X", accion: "Edición", cambios: [],
+  });
+
+  it("RyC importa bloques y deja log a su nombre", async () => {
+    const db = como("ryc");
+    await assertSucceeds(setDoc(doc(db, "base/2021/bloques/45"), bloque));
+    await assertSucceeds(setDoc(doc(db, "log/a1"), entrada("100")));
+    await assertSucceeds(setDoc(doc(db, "catalogo/documentos"), { tipos: ["Hoja de vida"] }));
+  });
+
+  it("nadie firma el log a nombre de otro, ni lo edita o borra", async () => {
+    await assertFails(setDoc(doc(como("ryc"), "log/a2"), entrada("201")));
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "log/a3"), entrada("100")));
+    await assertFails(updateDoc(doc(como("ryc"), "log/a3"), { accion: "otra" }));
+    await assertFails(deleteDoc(doc(como("ryc"), "log/a3")));
+  });
+
+  it("el monitor y el director leen la base pero no la escriben", async () => {
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "base/2021/bloques/45"), bloque));
+    for (const uid of ["m1", "dir"]) {
+      const db = como(uid);
+      await assertSucceeds(getDocs(collection(db, "base/2021/bloques")));
+      await assertFails(setDoc(doc(db, "base/2021/bloques/45"), bloque));
+      await assertFails(setDoc(doc(db, "catalogo/documentos"), { tipos: [] }));
+    }
+  });
+
+  it("un bloque debe guardarse con su propia caja de origen", async () => {
+    await assertFails(setDoc(doc(como("ryc"), "base/2021/bloques/46"), bloque));
+  });
+});
+
 describe("director", () => {
   beforeEach(sembrar);
 

@@ -250,6 +250,38 @@ service cloud.firestore {
       allow create, update: if (esMiIdPublico(id) || esRyc()) && monitorValido(id);
     }
 
+    // Base institucional (formato RegistroDoc) por vigencia, en bloques
+    // por caja de origen. Todos la ven; por ahora solo RyC la importa y la
+    // edita (las asignaciones a monitores llegan en la etapa siguiente).
+    match /base/{vigencia} {
+      allow read: if conCuenta();
+      allow write: if esRyc();
+
+      match /bloques/{caja} {
+        allow read: if conCuenta();
+        allow delete: if esRyc();
+        allow create, update: if esRyc()
+          && request.resource.data.keys().hasOnly(['vigencia', 'cajaOrigen', 'expedientes'])
+          && request.resource.data.cajaOrigen == caja
+          && request.resource.data.expedientes is map;
+      }
+    }
+
+    match /catalogo/{id} {
+      allow read: if conCuenta();
+      allow write: if esRyc() && request.resource.data.tipos is list;
+    }
+
+    // Log de cambios de los expedientes: se agrega, nunca se edita ni se
+    // borra, y cada entrada lleva la cédula de quien la hizo.
+    match /log/{id} {
+      allow read: if conCuenta();
+      allow create: if esRyc()
+        && request.resource.data.keys().hasOnly(['vigencia', 'documento', 'en', 'porCedula', 'porNombre', 'accion', 'cambios'])
+        && request.resource.data.porCedula == get(rutaCuenta()).data.cedula
+        && request.resource.data.cambios is list;
+    }
+
     // Firma de cada monitor: un PNG chico en data URL (la app lo achica).
     match /firmas/{id} {
       allow read: if conCuenta();

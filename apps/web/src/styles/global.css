@@ -419,6 +419,42 @@ kbd {
 .lista-documentos .cuantas input { width: 58px; }
 .entrada-adicional { flex: 1 1 200px; }
 
+/* ---------- Base institucional ---------- */
+
+.filtros-base { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) 1.6fr; gap: 12px; align-items: end; }
+.filtros-base select, .filtros-base input { font-size: 15px; padding: 8px 10px; }
+.columnas-extra { margin-top: 14px; font-size: 14px; }
+.columnas-extra summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.columnas-extra .acciones { margin-top: 10px; gap: 6px 16px; }
+.casilla { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
+.casilla input { width: 16px; height: 16px; accent-color: var(--accent); }
+.resumen-base { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 14px; font-size: 14px; color: var(--ink-soft); }
+.resumen-base .con-alerta { color: var(--danger); }
+.muestra-revisado {
+  display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px;
+  background: var(--progress-tint); border: 1px solid var(--progress);
+}
+.tabla-base tbody tr { cursor: pointer; }
+.tabla-base tbody tr.revisado td { background: var(--progress-tint); }
+.tabla-base tbody tr.revisado:hover td { filter: brightness(0.97); }
+.tabla-base td:last-child, .tabla-base th:last-child { position: static; box-shadow: none; background: inherit; }
+.tabla-base .pill { margin: 1px 4px 1px 0; }
+.enlace-fila { padding: 0; font-variant-numeric: tabular-nums; }
+dialog.modal.modal-ancho { width: min(900px, calc(100vw - 32px)); }
+.revisado-toggle { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.revisado-toggle.activo { background: var(--progress-tint); }
+.doc-registro { grid-template-columns: 40px 1fr 120px 90px auto !important; }
+.log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.log li { border-left: 3px solid var(--line-strong); padding: 4px 0 4px 12px; font-size: 13.5px; }
+.log .quien { color: var(--ink-soft); margin-bottom: 2px; }
+.log .cambio .k { font-weight: 600; }
+.log del { color: var(--ink-faint); }
+.resumen-importacion {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+  background: var(--surface-2); border-radius: var(--radius-sm); padding: 12px 14px; font-size: 14px;
+}
+.resumen-importacion .ancho { grid-column: 1 / -1; }
+
 /* ---------- Historial ---------- */
 
 .tabla-card { padding: 0; overflow: hidden; }
@@ -538,6 +574,11 @@ dialog.modal::backdrop { background: rgba(10, 18, 30, 0.5); backdrop-filter: blu
   .metas { grid-template-columns: 1fr 1fr; }
   .card { padding: 20px; }
   .form-grid, .form-grid.tres { grid-template-columns: 1fr; }
+  .filtros-base { grid-template-columns: 1fr 1fr; }
+  .filtros-base .buscar { grid-column: 1 / -1; }
+  .resumen-importacion { grid-template-columns: 1fr 1fr; }
+  .doc-registro { grid-template-columns: 1fr 1fr !important; }
+  .doc-registro .pagina { grid-column: 1 / -1; }
   .lista-documentos li { grid-template-columns: 1fr auto auto; gap: 8px; }
   .lista-documentos .btn-text { padding-inline: 2px; }
   .lista-documentos .pagina { grid-column: 1 / -1; }
