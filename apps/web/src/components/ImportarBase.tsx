@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExpedienteBase } from "@bitacora/core";
-import { SIN_CAJA, alertas, unirRepetidos } from "@bitacora/core";
+import { alertas, conControl, leerListaCajas, unirRepetidos } from "@bitacora/core";
 import { importarBase, type Autor, type ResultadoImportacion } from "../lib/base";
 import { leerRegistroDoc } from "../lib/leerRegistroDoc";
 
@@ -14,6 +14,7 @@ interface Leido {
   expedientes: ExpedienteBase[];
   catalogo: string[];
   filasExcel: number;
+  conControl: boolean;
 }
 
 // Poblar la base desde el Excel RegistroDoc: toda la vigencia o solo
@@ -42,7 +43,8 @@ export function ImportarBase({ autor, onCerrar }: Props) {
     setResultado(null);
     try {
       const l = await leerRegistroDoc(archivo);
-      setLeido({ nombreArchivo: archivo.name, expedientes: unirRepetidos(l.filas), catalogo: l.catalogo, filasExcel: l.filas.length });
+      const expedientes = unirRepetidos(l.filas).map((e) => conControl(e, l.control.get(e.documento)));
+      setLeido({ nombreArchivo: archivo.name, expedientes, catalogo: l.catalogo, filasExcel: l.filas.length, conControl: l.control.size > 0 });
       setVigencia(l.vigencia ? String(l.vigencia) : "");
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo leer el archivo.");
@@ -51,17 +53,7 @@ export function ImportarBase({ autor, onCerrar }: Props) {
     }
   }
 
-  // "45-48, 50, sin caja" -> {45,46,47,48,50,sin-caja}
-  function cajasElegidas(): Set<string> {
-    const cajas = new Set<string>();
-    for (const parte of cajasTexto.split(/[,;\s]+/).filter(Boolean)) {
-      if (/^sin/i.test(parte)) { cajas.add(SIN_CAJA); continue; }
-      const m = parte.match(/^(\d+)(?:-(\d+))?$/);
-      if (!m) continue;
-      for (let c = Number(m[1]); c <= Number(m[2] ?? m[1]); c++) cajas.add(String(c));
-    }
-    return cajas;
-  }
+  const cajasElegidas = () => new Set(leerListaCajas(cajasTexto));
 
   const seleccion = leido
     ? modo === "general"
@@ -94,8 +86,8 @@ export function ImportarBase({ autor, onCerrar }: Props) {
           <h2 id="titulo-importar">Importar RegistroDoc</h2>
         </div>
         <p className="hint" style={{ margin: 0 }}>
-          Elige el Excel de la vigencia. Solo se lee: el archivo no se modifica. Si un expediente ya fue editado en la app,
-          se conserva lo de la app.
+          Elige el Excel de la vigencia. Solo se lee: el archivo no se modifica. Nada se duplica: cada expediente se
+          busca por documento en toda la vigencia y queda la versión más reciente.
         </p>
         <input type="file" accept=".xlsx" onChange={leer} disabled={leyendo || progreso !== null} />
         {leyendo && <div className="hint">Leyendo el archivo… (puede tardar unos segundos)</div>}
@@ -111,6 +103,11 @@ export function ImportarBase({ autor, onCerrar }: Props) {
                 <div className="ancho"><strong>{leido.filasExcel - leido.expedientes.length}</strong> filas repetidas del Excel se unieron a su expediente</div>
               )}
               <div className="ancho"><strong>{leido.catalogo.length}</strong> tipos documentales en la hoja Listas</div>
+              {leido.conControl && (
+                <div className="ancho">
+                  Archivo exportado por la app: cada expediente se compara con la base y queda la versión más reciente.
+                </div>
+              )}
             </div>
             <div className="form-grid">
               <div className="field">
@@ -139,7 +136,7 @@ export function ImportarBase({ autor, onCerrar }: Props) {
         {resultado && (
           <div className="ok-msg">
             Listo: {resultado.agregados} nuevos, {resultado.reemplazados} actualizados desde el Excel
-            {resultado.conservados ? ` y ${resultado.conservados} conservados porque ya se habían editado en la app` : ""}, en{" "}
+            {resultado.conservados ? ` y ${resultado.conservados} conservados porque la base tenía una versión igual o más reciente` : ""}, en{" "}
             {resultado.bloques} cajas.
           </div>
         )}

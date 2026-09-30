@@ -1,5 +1,5 @@
 import type { ExpedienteBase } from "@bitacora/core";
-import { CAMPOS_REGISTRO, compararDocumento } from "@bitacora/core";
+import { CAMPOS_CONTROL, CAMPOS_REGISTRO, aControl, compararDocumento } from "@bitacora/core";
 
 // Exporta con la misma estructura del formato RegistroDoc: fila 1 con la
 // ubicacion fisica, fila 2 con el numero de cada columna, fila 3 con los
@@ -39,6 +39,17 @@ export async function exportarRegistroDoc(vigencia: number, expedientes: Expedie
       }
     }
   }
+  // Hoja oculta de control: lo que el formato no tiene donde guardar (caja
+  // de origen, ultima modificacion...). La hoja RegistroDoc queda igual al
+  // formato; esta solo sirve para que al volver a subir el archivo nada se
+  // duplique y gane la version mas reciente.
+  const control = libro.addWorksheet("Control", { state: "veryHidden" });
+  control.addRow([...CAMPOS_CONTROL]);
+  for (const e of ordenados) {
+    const c = aControl(e);
+    control.addRow(CAMPOS_CONTROL.map((k) => (c[k] === null || c[k] === undefined ? null : String(c[k]))));
+  }
+
   hoja.getColumn(1).width = 14;
   hoja.getColumn(1).numFmt = "@";
   for (let c = 2; c <= 5; c++) hoja.getColumn(c).width = 20;

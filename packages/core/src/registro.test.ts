@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FilaRegistro } from "./registro";
-import { alertas, leerListaCajas, puedeEditarExpediente, textoListaCajas, cambiosExpediente, compararDocumento, mezclarImportacion, paginasRegistro, unirCatalogo, unirRepetidos } from "./registro";
+import { aControl, conControl, alertas, leerListaCajas, puedeEditarExpediente, textoListaCajas, cambiosExpediente, compararDocumento, mezclarImportacion, paginasRegistro, unirCatalogo, unirRepetidos } from "./registro";
 
 function fila(documento: string, extra: Partial<FilaRegistro> = {}): FilaRegistro {
   return {
@@ -132,5 +132,34 @@ describe("asignaciones", () => {
   it("lee y escribe listas de cajas", () => {
     expect(leerListaCajas("45-48, 50 sin caja")).toEqual(["45", "46", "47", "48", "50", "sin-caja"]);
     expect(textoListaCajas(["50", "46", "45", "47", "sin-caja"])).toBe("45-47, 50, sin caja");
+  });
+});
+
+describe("importar lo exportado por la app", () => {
+  const [original] = unirRepetidos([fila("7", { caja: "45" })]);
+  const enBase = { ...original, caja: "12", revisado: true, actualizadoEn: "2026-09-20T10:00:00Z", actualizadoPor: "Hernando" };
+
+  it("un archivo mas reciente reemplaza, sin duplicar y conservando la caja de origen", () => {
+    // Al leer el Excel exportado, la caja actual (12) pareceria la de origen.
+    const [leido] = unirRepetidos([fila("7", { caja: "12", observaciones: "Nueva nota", revisado: true })]);
+    const nuevo = conControl(leido, { ...aControl(enBase), actualizadoEn: "2026-09-25T10:00:00Z" });
+    const r = mezclarImportacion([enBase], [nuevo]);
+    expect([r.agregados, r.reemplazados, r.conservados]).toEqual([0, 1, 0]);
+    expect(r.expedientes).toHaveLength(1);
+    expect(r.expedientes[0]).toMatchObject({ cajaOrigen: "45", caja: "12", observaciones: "Nueva nota" });
+  });
+
+  it("un archivo mas viejo que la base no pisa lo nuevo", () => {
+    const [leido] = unirRepetidos([fila("7", { caja: "12", observaciones: "Vieja" })]);
+    const viejo = conControl(leido, { ...aControl(enBase), actualizadoEn: "2026-09-10T10:00:00Z" });
+    const r = mezclarImportacion([enBase], [viejo]);
+    expect([r.agregados, r.reemplazados, r.conservados]).toEqual([0, 0, 1]);
+    expect(r.expedientes[0].observaciones).toBeNull();
+  });
+
+  it("volver a subir el mismo archivo no cambia nada", () => {
+    const [leido] = unirRepetidos([fila("7", { caja: "12" })]);
+    const igual = conControl(leido, aControl(enBase));
+    expect(mezclarImportacion([enBase], [igual]).conservados).toBe(1);
   });
 });

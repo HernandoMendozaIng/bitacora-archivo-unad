@@ -310,8 +310,11 @@ export function cambiosExpediente(antes: ExpedienteBase | FilaRegistro, despues:
   return cambios;
 }
 
-// Al importar sobre una base que ya existe: lo que se edito en la app
-// manda sobre el Excel (el Excel es solo para poblar).
+// Al importar sobre una base que ya existe manda el mas reciente: un
+// expediente que viene del Excel con fecha de modificacion (un archivo que
+// exporto la app) reemplaza al de la base solo si es mas nuevo; uno sin
+// fecha (el Excel original) solo reemplaza lo que nunca se edito en la app.
+// La caja de origen siempre es la que ya tenia en la base.
 export function mezclarImportacion(existentes: ExpedienteBase[], nuevos: ExpedienteBase[]) {
   const porClave = new Map(existentes.map((e) => [claveExpediente(e.documento), e]));
   let agregados = 0;
@@ -320,10 +323,61 @@ export function mezclarImportacion(existentes: ExpedienteBase[], nuevos: Expedie
   for (const n of nuevos) {
     const clave = claveExpediente(n.documento);
     const previo = porClave.get(clave);
-    if (!previo) agregados++;
-    else if (previo.actualizadoEn) { conservados++; continue; }
-    else reemplazados++;
-    porClave.set(clave, n);
+    if (!previo) {
+      agregados++;
+      porClave.set(clave, n);
+      continue;
+    }
+    const masNuevo = n.actualizadoEn
+      ? !previo.actualizadoEn || n.actualizadoEn > previo.actualizadoEn
+      : !previo.actualizadoEn;
+    if (!masNuevo) { conservados++; continue; }
+    reemplazados++;
+    porClave.set(clave, { ...n, cajaOrigen: previo.cajaOrigen });
   }
   return { expedientes: [...porClave.values()], agregados, reemplazados, conservados };
+}
+
+// ---------- Hoja de control del Excel exportado ----------
+
+// Lo que el RegistroDoc no tiene columna para guardar. Va en una hoja
+// oculta "Control" del Excel que exporta la app, para que al volver a
+// subirlo nada se duplique y se sepa cual version es la mas reciente.
+export const CAMPOS_CONTROL = [
+  "documento",
+  "cajaOrigen",
+  "actualizadoEn",
+  "actualizadoPor",
+  "clasificacionCaja",
+  "cajaConfirmada",
+  "clasificacionAceptada",
+  "documentoAnterior",
+  "motivoCorreccion",
+  "unido",
+] as const;
+
+export type Control = Partial<Record<(typeof CAMPOS_CONTROL)[number], string | boolean | null>>;
+
+export function aControl(e: ExpedienteBase): Control {
+  return Object.fromEntries(CAMPOS_CONTROL.map((c) => [c, (e as unknown as Record<string, unknown>)[c] ?? null])) as Control;
+}
+
+// Aplica la hoja de control a lo leido del Excel (si el archivo la trae).
+export function conControl(e: ExpedienteBase, c: Control | undefined): ExpedienteBase {
+  if (!c) return e;
+  const texto = (v: unknown) => (typeof v === "string" && v !== "" ? v : null);
+  const si = (v: unknown) => v === true || v === "true" || v === "TRUE";
+  const clas = texto(c.clasificacionCaja);
+  return {
+    ...e,
+    cajaOrigen: texto(c.cajaOrigen) ?? e.cajaOrigen,
+    actualizadoEn: texto(c.actualizadoEn),
+    actualizadoPor: texto(c.actualizadoPor),
+    clasificacionCaja: clas === "ACTIVA" || clas === "INACTIVA" ? clas : null,
+    cajaConfirmada: si(c.cajaConfirmada),
+    clasificacionAceptada: si(c.clasificacionAceptada),
+    documentoAnterior: texto(c.documentoAnterior),
+    motivoCorreccion: texto(c.motivoCorreccion),
+    unido: si(c.unido) || e.unido,
+  };
 }

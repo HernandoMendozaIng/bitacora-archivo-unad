@@ -71,6 +71,12 @@ export function escucharBase(vigencia: number, onCambio: (e: ExpedienteBase[]) =
   );
 }
 
+// Lectura de una sola vez (para exportar), sin quedar escuchando cambios.
+export async function leerBase(vigencia: number): Promise<ExpedienteBase[]> {
+  const snap = await getDocs(bloquesCol(vigencia));
+  return snap.docs.flatMap((d) => Object.values((d.data() as Bloque).expedientes ?? {}));
+}
+
 export function escucharCatalogo(onCambio: (tipos: string[]) => void): Unsubscribe {
   return onSnapshot(doc(db, "catalogo", "documentos"), (snap) => onCambio((snap.data()?.tipos as string[]) ?? []));
 }
@@ -92,6 +98,16 @@ export async function importarBase(
   quien: Autor,
   onProgreso?: (hechos: number, total: number) => void,
 ): Promise<ResultadoImportacion> {
+  // Cada expediente se busca por documento en toda la vigencia: si ya esta
+  // en la base, se mezcla en su bloque de siempre (aunque en el Excel
+  // figure en otra caja), asi nunca queda dos veces.
+  const existentes = await getDocs(bloquesCol(vigencia));
+  const bloqueDe = new Map<string, string>();
+  for (const d of existentes.docs) {
+    for (const e of Object.values((d.data() as Bloque).expedientes ?? {})) bloqueDe.set(e.documento, d.id);
+  }
+  expedientes = expedientes.map((e) => (bloqueDe.has(e.documento) ? { ...e, cajaOrigen: bloqueDe.get(e.documento)! } : e));
+
   const porCaja = new Map<string, ExpedienteBase[]>();
   for (const e of expedientes) {
     const grupo = porCaja.get(e.cajaOrigen) ?? [];
@@ -104,11 +120,11 @@ export async function importarBase(
   // De a 20 bloques por escritura: cada uno pesa unos 20 KB.
   for (let i = 0; i < cajas.length; i += 20) {
     const tanda = cajas.slice(i, i + 20);
-    const previos = await Promise.all(tanda.map((c) => getDoc(bloqueDoc(vigencia, c))));
     const batch = writeBatch(db);
-    tanda.forEach((caja, j) => {
-      const existentes = Object.values((previos[j].data() as Bloque | undefined)?.expedientes ?? {});
-      const m = mezclarImportacion(existentes, porCaja.get(caja)!);
+    tanda.forEach((caja) => {
+      const previo = existentes.docs.find((d) => d.id === caja);
+      const actuales = Object.values((previo?.data() as Bloque | undefined)?.expedientes ?? {});
+      const m = mezclarImportacion(actuales, porCaja.get(caja)!);
       resultado.agregados += m.agregados;
       resultado.reemplazados += m.reemplazados;
       resultado.conservados += m.conservados;

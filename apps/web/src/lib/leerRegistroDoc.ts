@@ -1,4 +1,4 @@
-import type { DocumentoRegistro, FilaRegistro } from "@bitacora/core";
+import type { Control, DocumentoRegistro, FilaRegistro } from "@bitacora/core";
 
 // Lee un Excel con el formato RegistroDoc. Uso SheetJS (se carga solo al
 // importar): lee el archivo de 10 MB en segundos y trae el color de relleno,
@@ -9,6 +9,8 @@ export interface LecturaRegistro {
   vigencia: number | null;
   filas: FilaRegistro[];
   catalogo: string[];
+  // Solo en los Excel que exporto la app: documento -> datos de control.
+  control: Map<string, Control>;
 }
 
 const FILA_ENCABEZADO = 3;
@@ -41,7 +43,7 @@ export async function leerRegistroDoc(archivo: File): Promise<LecturaRegistro> {
   const libro = XLSX.read(await archivo.arrayBuffer(), {
     cellStyles: true,
     cellDates: true,
-    sheets: ["RegistroDoc", "Listas"],
+    sheets: ["RegistroDoc", "Listas", "Control"],
     sheetRows: MAX_FILAS,
   });
   const hoja = libro.Sheets["RegistroDoc"];
@@ -105,6 +107,13 @@ export async function leerRegistroDoc(archivo: File): Promise<LecturaRegistro> {
     }
   }
 
+  const control = new Map<string, Control>();
+  const hojaControl = libro.Sheets["Control"];
+  if (hojaControl) {
+    const filasControl = XLSX.utils.sheet_to_json<Control>(hojaControl, { defval: null, raw: false });
+    for (const c of filasControl) if (typeof c.documento === "string") control.set(c.documento, c);
+  }
+
   const vigencia = Number(archivo.name.match(/(20\d\d)/)?.[1]) || null;
-  return { vigencia, filas, catalogo };
+  return { vigencia, filas, catalogo, control };
 }
