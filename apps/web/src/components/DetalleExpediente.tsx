@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { DocumentoRegistro, ExpedienteBase, FilaRegistro } from "@bitacora/core";
-import { CAMPOS_REGISTRO, SIN_CAJA, TEXTO_ALERTA, alertas } from "@bitacora/core";
-import { escucharLog, guardarExpedienteBase, type Autor, type EntradaLog } from "../lib/base";
+import { CAMPOS_REGISTRO, MOTIVOS_CORRECCION, SIN_CAJA, TEXTO_ALERTA, alertas, clasificacionDeEstado } from "@bitacora/core";
+import { corregirDocumento, escucharLog, guardarExpedienteBase, type Autor, type EntradaLog } from "../lib/base";
 
 interface Props {
   vigencia: number;
   expediente: ExpedienteBase;
   catalogo: string[];
   puedeEditar: boolean;
+  // Solo RyC confirma cajas y acepta clasificaciones distintas.
+  esRyc: boolean;
+  existe: (documento: string) => boolean;
   autor: Autor;
   onCerrar: () => void;
 }
@@ -18,7 +21,7 @@ const EDITABLES = CAMPOS_REGISTRO.filter((c) => c.campo !== "documento");
 
 // Todo el expediente con las columnas del RegistroDoc, sus documentos (tipo
 // de la hoja Listas, fecha y folio) y el log de quien lo modifico.
-export function DetalleExpediente({ vigencia, expediente, catalogo, puedeEditar, autor, onCerrar }: Props) {
+export function DetalleExpediente({ vigencia, expediente, catalogo, puedeEditar, esRyc, existe, autor, onCerrar }: Props) {
   const dialogoRef = useRef<HTMLDialogElement>(null);
   const [borrador, setBorrador] = useState<ExpedienteBase>(expediente);
   const [log, setLog] = useState<EntradaLog[] | null>(null);
@@ -33,7 +36,12 @@ export function DetalleExpediente({ vigencia, expediente, catalogo, puedeEditar,
 
   const campo = (c: keyof FilaRegistro, valor: string) => {
     setGuardado(false);
-    setBorrador((b) => ({ ...b, [c]: valor.trim() === "" ? (c === "nombre" || c === "apellido1" || c === "apellido2" ? "" : null) : valor }));
+    setBorrador((b) => {
+      const nuevo = { ...b, [c]: valor.trim() === "" ? (c === "nombre" || c === "apellido1" || c === "apellido2" ? "" : null) : valor };
+      // Si se mueve de caja, la confirmacion anterior ya no vale.
+      if (c === "caja" && valor !== (b.caja ?? "")) nuevo.cajaConfirmada = false;
+      return nuevo;
+    });
   };
   const cambiarDoc = (i: number, cambios: Partial<DocumentoRegistro>) => {
     setGuardado(false);
@@ -61,6 +69,7 @@ export function DetalleExpediente({ vigencia, expediente, catalogo, puedeEditar,
   }
 
   const alertasActuales = alertas(borrador);
+  const esperada = clasificacionDeEstado(borrador.estado);
 
   return (
     <dialog
@@ -96,6 +105,13 @@ export function DetalleExpediente({ vigencia, expediente, catalogo, puedeEditar,
             </div>
           )}
 
+          {expediente.documentoAnterior && (
+            <div className="hint">
+              Documento corregido: antes <span className="num">{expediente.documentoAnterior}</span> · {expediente.motivoCorreccion}
+            </div>
+          )}
+          {puedeEditar && <CorregirDocumento vigencia={vigencia} expediente={expediente} existe={existe} autor={autor} onHecho={onCerrar} />}
+
           <div className="form-grid tres">
             {EDITABLES.map(({ campo: c, titulo }) => (
               <div className="field" key={c}>
@@ -108,7 +124,48 @@ export function DetalleExpediente({ vigencia, expediente, catalogo, puedeEditar,
                 />
               </div>
             ))}
+            <div className="field">
+              <label htmlFor="d-clasif">Clasificación de la caja</label>
+              <select
+                id="d-clasif"
+                value={borrador.clasificacionCaja ?? ""}
+                disabled={!puedeEditar}
+                onChange={(e) => {
+                  setGuardado(false);
+                  const v = e.target.value as "ACTIVA" | "INACTIVA" | "";
+                  setBorrador({ ...borrador, clasificacionCaja: v || null, clasificacionAceptada: v === (borrador.clasificacionCaja ?? "") ? borrador.clasificacionAceptada : false });
+                }}
+              >
+                <option value="">—</option>
+                <option value="ACTIVA">Activa</option>
+                <option value="INACTIVA">Inactiva</option>
+              </select>
+              {esperada && <span className="hint">Por su Estado le corresponde {esperada === "ACTIVA" ? "Activa" : "Inactiva"}.</span>}
+            </div>
           </div>
+
+          {esRyc && (
+            <div className="acciones">
+              <label className="casilla">
+                <input
+                  type="checkbox"
+                  checked={borrador.cajaConfirmada ?? false}
+                  onChange={(e) => { setGuardado(false); setBorrador({ ...borrador, cajaConfirmada: e.target.checked }); }}
+                />
+                Caja confirmada por RyC
+              </label>
+              {borrador.clasificacionCaja && esperada && borrador.clasificacionCaja !== esperada && (
+                <label className="casilla">
+                  <input
+                    type="checkbox"
+                    checked={borrador.clasificacionAceptada ?? false}
+                    onChange={(e) => { setGuardado(false); setBorrador({ ...borrador, clasificacionAceptada: e.target.checked }); }}
+                  />
+                  Aceptar que quede en una caja de otra clasificación
+                </label>
+              )}
+            </div>
+          )}
 
           <div className="field">
             <span className="etiqueta-campo">Documentos del expediente</span>
@@ -181,5 +238,80 @@ export function DetalleExpediente({ vigencia, expediente, catalogo, puedeEditar,
         </div>
       </form>
     </dialog>
+  );
+}
+
+// Si el numero de documento estaba mal en la base, se corrige dejando el
+// numero anterior y el motivo (queda en el log con los dos numeros).
+function CorregirDocumento({
+  vigencia, expediente, existe, autor, onHecho,
+}: {
+  vigencia: number;
+  expediente: ExpedienteBase;
+  existe: (documento: string) => boolean;
+  autor: Autor;
+  onHecho: () => void;
+}) {
+  const [abierto, setAbierto] = useState(false);
+  const [nuevo, setNuevo] = useState("");
+  const [motivo, setMotivo] = useState(MOTIVOS_CORRECCION[0]);
+  const [nota, setNota] = useState("");
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState("");
+
+  if (!abierto) {
+    return (
+      <div>
+        <button type="button" className="btn-text btn-sm" style={{ paddingInline: 0 }} onClick={() => setAbierto(true)}>
+          ¿El número de documento está mal? Corregirlo
+        </button>
+      </div>
+    );
+  }
+
+  async function corregir() {
+    const limpio = nuevo.replace(/\D/g, "");
+    if (!limpio) return setError("Escribe el número correcto.");
+    if (limpio === expediente.documento) return setError("Es el mismo número.");
+    if (existe(limpio)) return setError(`El documento ${limpio} ya está en la base de ${vigencia}.`);
+    if (motivo === "Otro" && !nota.trim()) return setError("Explica el motivo.");
+    setGuardando(true);
+    setError("");
+    try {
+      await corregirDocumento(vigencia, expediente, limpio, nota.trim() ? `${motivo}: ${nota.trim()}` : motivo, autor);
+      onHecho();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo corregir.");
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <div className="alerta-duplicado">
+      <strong>Corregir número de documento</strong>
+      <div className="form-grid tres">
+        <div className="field">
+          <label htmlFor="c-nuevo">Número correcto</label>
+          <input id="c-nuevo" inputMode="numeric" value={nuevo} onChange={(e) => setNuevo(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="c-motivo">Motivo</label>
+          <select id="c-motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)}>
+            {MOTIVOS_CORRECCION.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="c-nota">Nota {motivo === "Otro" ? "" : "(opcional)"}</label>
+          <input id="c-nota" value={nota} onChange={(e) => setNota(e.target.value)} />
+        </div>
+      </div>
+      {error && <div className="error-msg">{error}</div>}
+      <div className="acciones">
+        <button type="button" className="btn-primary btn-sm" onClick={corregir} disabled={guardando}>
+          {guardando ? "Corrigiendo…" : "Corregir"}
+        </button>
+        <button type="button" className="btn-secondary btn-sm" onClick={() => setAbierto(false)} disabled={guardando}>Cancelar</button>
+      </div>
+    </div>
   );
 }

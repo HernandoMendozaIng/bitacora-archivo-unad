@@ -98,7 +98,7 @@ export function escucharMetas(
     onCambio(
       snap.docs.map((d) => {
         const m = d.data() as Partial<Meta> & { anio: number; cajas: number };
-        return { anio: m.anio, cajas: m.cajas, clasificacion: m.clasificacion ?? null };
+        return { anio: m.anio, cajas: m.cajas, clasificacion: m.clasificacion ?? null, asignadaPor: m.asignadaPor ?? null };
       }),
     );
   });

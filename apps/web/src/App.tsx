@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Caja, Meta, Modo, RegistroDiario, Usuario } from "@bitacora/core";
+import type { Asignacion, Caja, Meta, Modo, RegistroDiario, Usuario } from "@bitacora/core";
 import { esSabado, hoyStr } from "@bitacora/core";
 import { Login } from "./components/Login";
 import { StatTiles } from "./components/StatTiles";
@@ -17,6 +17,7 @@ import { escucharSesion, salir, type Sesion } from "./lib/cuentas";
 import { asignarIdPublico, escucharCajas, escucharMetas, escucharRegistroHoy } from "./lib/repo";
 import { nuevoIdPublico, tieneExpedientes } from "./lib/firma";
 import { useEquipo } from "./lib/useEquipo";
+import { escucharMiAsignacion } from "./lib/asignaciones";
 import { ContextoModo, guardarModo, modoGuardado } from "./lib/modo";
 
 type Vista = "hoy" | "historial" | "informe" | "expedientes" | "base";
@@ -130,6 +131,8 @@ function Tablero({ usuario, cajas, metas, datosListos, registroHoy, onUsuario, o
     tieneExpedientes(usuario.cedula).then(setConExpedientes).catch(() => {});
   }, [usuario.cedula]);
   const equipo = useEquipo(usuario, cajas, metas, datosListos);
+  const [asignacion, setAsignacion] = useState<Asignacion | null>(null);
+  useEffect(() => escucharMiAsignacion(usuario.cedula, setAsignacion), [usuario.cedula]);
 
   // Ordeno primero para que, si por datos viejos quedaran dos cajas en curso,
   // siempre se tome la mas reciente y no la que Firestore devuelva primero.
@@ -190,9 +193,9 @@ function Tablero({ usuario, cajas, metas, datosListos, registroHoy, onUsuario, o
         />
       )}
       {vista === "informe" && <Informe usuario={usuario} cajas={cajas} metas={metas} equipo={equipo} />}
-      {vista === "expedientes" && conExpedientes && <Expedientes cedula={usuario.cedula} cajas={cajas} />}
+      {vista === "expedientes" && conExpedientes && <Expedientes cedula={usuario.cedula} nombre={usuario.nombre} cajas={cajas} />}
       {vista === "base" && (
-        <BaseExpedientes autor={{ cedula: usuario.cedula, nombre: usuario.nombre }} puedeEditar={false} puedeImportar={false} />
+        <BaseExpedientes autor={{ cedula: usuario.cedula, nombre: usuario.nombre }} asignacion={asignacion} />
       )}
       {editandoPerfil && (
         <Perfil

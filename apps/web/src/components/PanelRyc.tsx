@@ -12,7 +12,9 @@ import {
 } from "../lib/cuentas";
 import { Encabezado } from "./Encabezado";
 import { Monitoreo } from "./Monitoreo";
+import { Inicio } from "./Inicio";
 import { BaseExpedientes } from "./BaseExpedientes";
+import { Asignaciones } from "./Asignaciones";
 import { Perfil } from "./Perfil";
 
 interface Props {
@@ -21,14 +23,20 @@ interface Props {
   onUsuario: (u: Usuario) => void;
 }
 
-type Vista = "usuarios" | "base" | "monitoreo";
-const NOMBRE_VISTA: Record<Vista, string> = { usuarios: "Usuarios", base: "Base", monitoreo: "Monitoreo" };
+type Vista = "inicio" | "usuarios" | "base" | "asignaciones" | "monitoreo";
+const NOMBRE_VISTA: Record<Vista, string> = {
+  inicio: "Inicio",
+  usuarios: "Usuarios",
+  base: "Base",
+  asignaciones: "Asignaciones",
+  monitoreo: "Monitoreo",
+};
 
 // Registro y Control administra: crea las cuentas y los PIN, importa y
-// edita la base de historias academicas, y ve el mismo monitoreo que el
-// Director. (Las metas y las asignaciones llegan en la etapa siguiente.)
+// edita la base de historias academicas, planea las cajas, reparte metas y
+// asignaciones, y ve el mismo monitoreo que el Director.
 export function PanelRyc({ sesion, onSalir, onUsuario }: Props) {
-  const [vista, setVista] = useState<Vista>("usuarios");
+  const [vista, setVista] = useState<Vista>("inicio");
   const [perfil, setPerfil] = useState(false);
   return (
     <div className="wrap">
@@ -46,14 +54,16 @@ export function PanelRyc({ sesion, onSalir, onUsuario }: Props) {
           </button>
         ))}
       </nav>
+      {vista === "inicio" && <Inicio />}
       {vista === "usuarios" && <Usuarios yo={sesion.cuenta} />}
       {vista === "base" && (
         <BaseExpedientes
           autor={{ cedula: sesion.cuenta.cedula, nombre: sesion.usuario.nombre }}
-          puedeEditar
-          puedeImportar
+          esRyc
+          puedeExportar
         />
       )}
+      {vista === "asignaciones" && <Asignaciones por={sesion.usuario.nombre} />}
       {vista === "monitoreo" && <Monitoreo />}
       {perfil && <Perfil usuario={sesion.usuario} firma={undefined} onCerrar={() => setPerfil(false)} onGuardado={onUsuario} />}
     </div>

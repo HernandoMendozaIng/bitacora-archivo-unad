@@ -84,6 +84,48 @@ service cloud.firestore {
         || (resource != null && resource.data.acceso == 'desarrollador');
     }
 
+    function bloqueValido(caja) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['vigencia', 'cajaOrigen', 'expedientes', 'ultimo', 'eliminado'])
+        && d.cajaOrigen == caja
+        && d.expedientes is map;
+    }
+
+    function miAsignacion() {
+      return /databases/$(database)/documents/asignaciones/$(get(rutaCuenta()).data.cedula);
+    }
+
+    // Asignado por caja de origen de esa vigencia, o por vigencia y Estado.
+    function asignado(vigencia, caja, fila) {
+      let a = get(miAsignacion()).data;
+      return (vigencia in a.porCaja && caja in a.porCaja[vigencia])
+        || (fila.get('estado', null) is string && (vigencia + '-' + fila.estado) in a.porEstado);
+    }
+
+    // Un monitor cambia un solo expediente por escritura ("ultimo"; y el
+    // numero anterior en "eliminado" si corrigió el documento), asignado a
+    // él, y no puede confirmar cajas ni aceptar clasificaciones: eso es de
+    // RyC (sí puede quitar una confirmación al mover el expediente).
+    function monitorEditaAsignado(vigencia, caja) {
+      let d = request.resource.data;
+      let k = d.get('ultimo', '');
+      let quitado = d.get('eliminado', k);
+      let fila = d.expedientes.get(k, null);
+      let previa = resource.data.expedientes.get(k, resource.data.expedientes.get(quitado, {}));
+      return conCuenta() && acceso() == 'monitor'
+        && exists(miAsignacion())
+        && fila != null
+        && d.expedientes.diff(resource.data.expedientes).affectedKeys().hasOnly([k, quitado])
+        && fila.cajaOrigen == caja
+        && asignado(vigencia, caja, fila)
+        && (quitado == k || asignado(vigencia, caja, resource.data.expedientes[quitado]))
+        && (fila.get('cajaConfirmada', false) == false
+            || (previa.get('cajaConfirmada', false) == true && previa.get('caja', null) == fila.get('caja', null)))
+        && (fila.get('clasificacionAceptada', false) == false
+            || (previa.get('clasificacionAceptada', false) == true
+                && previa.get('clasificacionCaja', null) == fila.get('clasificacionCaja', null)));
+    }
+
     function cuentaValida(uid) {
       let d = request.resource.data;
       return d.keys().hasOnly(['uid', 'cedula', 'nombre', 'acceso', 'activo', 'creadoEn'])
@@ -155,7 +197,7 @@ service cloud.firestore {
     // ya no se pueden crear; solo leer y borrar al clasificarlas.
     function metaValida(id) {
       let d = request.resource.data;
-      return d.keys().hasOnly(['anio', 'clasificacion', 'cajas'])
+      return d.keys().hasOnly(['anio', 'clasificacion', 'cajas', 'asignadaPor'])
         && d.anio is int && d.anio >= 1900
         && d.clasificacion in ['ACTIVA', 'INACTIVA']
         && id == string(d.anio) + '-' + d.clasificacion
@@ -236,10 +278,14 @@ service cloud.firestore {
         allow create, update: if puedeEditar(cedula) && expedienteValido();
       }
 
+      // Una meta con "asignadaPor" la puso RyC: el monitor ya no la toca.
       match /metas/{id} {
         allow read: if conCuenta();
-        allow delete: if puedeEditar(cedula);
-        allow create, update: if puedeEditar(cedula) && metaValida(id);
+        allow delete: if esRyc() || (esDueno(cedula) && !('asignadaPor' in resource.data));
+        allow create, update: if metaValida(id) && (esRyc()
+          || (esDueno(cedula)
+              && !('asignadaPor' in request.resource.data)
+              && (resource == null || !('asignadaPor' in resource.data))));
       }
     }
 
@@ -251,8 +297,8 @@ service cloud.firestore {
     }
 
     // Base institucional (formato RegistroDoc) por vigencia, en bloques
-    // por caja de origen. Todos la ven; por ahora solo RyC la importa y la
-    // edita (las asignaciones a monitores llegan en la etapa siguiente).
+    // por caja de origen. Todos la ven; RyC la importa y edita todo, y cada
+    // monitor edita solo lo que RyC le asignó.
     match /base/{vigencia} {
       allow read: if conCuenta();
       allow write: if esRyc();
@@ -260,11 +306,19 @@ service cloud.firestore {
       match /bloques/{caja} {
         allow read: if conCuenta();
         allow delete: if esRyc();
-        allow create, update: if esRyc()
-          && request.resource.data.keys().hasOnly(['vigencia', 'cajaOrigen', 'expedientes'])
-          && request.resource.data.cajaOrigen == caja
-          && request.resource.data.expedientes is map;
+        allow create: if esRyc() && bloqueValido(caja);
+        allow update: if bloqueValido(caja) && (esRyc() || monitorEditaAsignado(vigencia, caja));
       }
+    }
+
+    match /asignaciones/{cedula} {
+      allow read: if conCuenta();
+      allow write: if esRyc();
+    }
+
+    match /planeacion/{id} {
+      allow read: if conCuenta();
+      allow write: if esRyc();
     }
 
     match /catalogo/{id} {
@@ -276,7 +330,7 @@ service cloud.firestore {
     // borra, y cada entrada lleva la cédula de quien la hizo.
     match /log/{id} {
       allow read: if conCuenta();
-      allow create: if esRyc()
+      allow create: if conCuenta()
         && request.resource.data.keys().hasOnly(['vigencia', 'documento', 'en', 'porCedula', 'porNombre', 'accion', 'cambios'])
         && request.resource.data.porCedula == get(rutaCuenta()).data.cedula
         && request.resource.data.cambios is list;

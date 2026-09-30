@@ -39,7 +39,8 @@ export function AvanceGrupos({ cedula, cajas, metas, equipo }: Props) {
           const companeros = (grupo?.miembros ?? [])
             .filter((m) => m.id !== equipo.yo?.id)
             .map((m) => ({ nombre: m.nombre, avance: avancePorGrupo(m.cajas, m.metas, [a])[0] }));
-          return <FilaGrupo key={claveGrupo(a)} cedula={cedula} avance={a} companeros={companeros} />;
+          const asignadaPor = metas.find((m) => m.anio === a.anio && m.clasificacion === a.clasificacion)?.asignadaPor ?? null;
+          return <FilaGrupo key={claveGrupo(a)} cedula={cedula} avance={a} companeros={companeros} asignadaPor={asignadaPor} />;
         })}
       </div>
     </section>
@@ -74,7 +75,14 @@ interface Companero {
   avance: AvanceGrupo;
 }
 
-function FilaGrupo({ cedula, avance, companeros }: { cedula: string; avance: AvanceGrupo; companeros: Companero[] }) {
+function FilaGrupo({
+  cedula, avance, companeros, asignadaPor,
+}: {
+  cedula: string;
+  avance: AvanceGrupo;
+  companeros: Companero[];
+  asignadaPor: string | null;
+}) {
   const { anio, clasificacion, asignadas, culminadas, enCurso, porcentaje } = avance;
   const [editando, setEditando] = useState(false);
   const [valor, setValor] = useState("");
@@ -125,12 +133,16 @@ function FilaGrupo({ cedula, avance, companeros }: { cedula: string; avance: Ava
           >
             <div className="relleno" style={{ width: `${Math.min(100, porcentaje ?? 0)}%` }} />
           </div>
-          <button
-            className="btn-text btn-sm"
-            onClick={() => { setValor(String(asignadas)); setEditando(true); }}
-          >
-            Cambiar
-          </button>
+          {asignadaPor ? (
+            <span className="hint">Asignada por {asignadaPor}</span>
+          ) : (
+            <button
+              className="btn-text btn-sm"
+              onClick={() => { setValor(String(asignadas)); setEditando(true); }}
+            >
+              Cambiar
+            </button>
+          )}
         </div>
       )}
 

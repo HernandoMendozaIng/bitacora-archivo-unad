@@ -19,9 +19,11 @@ import {
 } from "@bitacora/core";
 import { borrarExpediente, escucharExpedientes, guardarExpediente, mensajeError } from "../lib/repo";
 import { useDictado } from "../lib/useDictado";
+import { EnlaceBase } from "./EnlaceBase";
 
 interface Props {
   cedula: string;
+  nombre: string;
   cajas: Caja[];
 }
 
@@ -47,7 +49,7 @@ function grupoDe(c: Caja) {
 // Primero mis cajas con cuantos expedientes lleva cada una; al abrir una
 // dicto sus expedientes y veo su tabla por paginas. Todo queda en la app:
 // de aqui los paso despues a la base de datos oficial.
-export function Expedientes({ cedula, cajas }: Props) {
+export function Expedientes({ cedula, nombre, cajas }: Props) {
   const ordenadas = ordenarRecientes(cajas);
   const [abierta, setAbierta] = useState<string | null>(null);
   const [todos, setTodos] = useState<Expediente[]>([]);
@@ -59,6 +61,7 @@ export function Expedientes({ cedula, cajas }: Props) {
     return (
       <CajaExpedientes
         cedula={cedula}
+        nombre={nombre}
         caja={caja}
         expedientes={ordenarPorDocumento(todos.filter((e) => e.cajaId === caja.id))}
         onVolver={() => setAbierta(null)}
@@ -115,6 +118,7 @@ export function Expedientes({ cedula, cajas }: Props) {
 
 interface PropsCaja {
   cedula: string;
+  nombre: string;
   caja: Caja;
   expedientes: Expediente[];
   onVolver: () => void;
@@ -123,7 +127,7 @@ interface PropsCaja {
 // Mientras reviso la caja voy dictando cada expediente: documento,
 // apellidos, nombres y hasta que documento tiene. La app lo reparte en los
 // campos, yo corrijo lo que haya entendido mal y guardo.
-function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
+function CajaExpedientes({ cedula, nombre, caja, expedientes, onVolver }: PropsCaja) {
   const [borrador, setBorrador] = useState<Borrador>(VACIO);
   const [dictado, setDictado] = useState("");
   const [nuevoAdicional, setNuevoAdicional] = useState("");
@@ -402,6 +406,11 @@ function CajaExpedientes({ cedula, caja, expedientes, onVolver }: PropsCaja) {
             {expedientes.length} de {caja.carpetas} carpetas <EstadoCuadre cuadre={cuadre} />
           </span>
         </div>
+        {expedientes.length > 0 && (
+          <div style={{ padding: "0 20px 14px" }}>
+            <EnlaceBase caja={caja} dictados={expedientes} autor={{ cedula, nombre }} />
+          </div>
+        )}
         {(cuadre.faltan > 0 || cuadre.sobran > 0) && (
           <div className={`alerta-cuadre${cuadre.sobran ? " sobran" : ""}`} role="status">
             {textoCuadre(cuadre)}

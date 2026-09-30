@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FilaRegistro } from "./registro";
-import { alertas, cambiosExpediente, compararDocumento, mezclarImportacion, paginasRegistro, unirCatalogo, unirRepetidos } from "./registro";
+import { alertas, leerListaCajas, puedeEditarExpediente, textoListaCajas, cambiosExpediente, compararDocumento, mezclarImportacion, paginasRegistro, unirCatalogo, unirRepetidos } from "./registro";
 
 function fila(documento: string, extra: Partial<FilaRegistro> = {}): FilaRegistro {
   return {
@@ -101,5 +101,36 @@ describe("mezclarImportacion", () => {
     expect([r.agregados, r.reemplazados, r.conservados]).toEqual([1, 1, 1]);
     expect(r.expedientes.find((e) => e.documento === "2")?.caja).toBe("12");
     expect(r.expedientes.find((e) => e.documento === "1")?.programa).toBe("Otro");
+  });
+});
+
+describe("alertas de gestion", () => {
+  const [base] = unirRepetidos([fila("9")]);
+  it("organizado en otra caja queda por confirmar hasta que RyC lo confirma", () => {
+    const e = { ...base, revisado: true, caja: "12", clasificacionCaja: "INACTIVA" as const };
+    expect(alertas(e)).toEqual(["caja-por-confirmar"]);
+    expect(alertas({ ...e, cajaConfirmada: true })).toEqual([]);
+  });
+
+  it("avisa si la caja es de otra clasificacion que el Estado, salvo que se acepte", () => {
+    const e = { ...base, revisado: true, caja: "12", cajaConfirmada: true, estado: "ACTIVO", clasificacionCaja: "INACTIVA" as const };
+    expect(alertas(e)).toEqual(["clasificacion-distinta"]);
+    expect(alertas({ ...e, clasificacionAceptada: true })).toEqual([]);
+  });
+});
+
+describe("asignaciones", () => {
+  const [e] = unirRepetidos([fila("9", { caja: "45", estado: "INACTIVO" })]);
+  it("permite editar por caja de origen o por vigencia y estado", () => {
+    expect(puedeEditarExpediente({ cedula: "1", nombre: "M", porCaja: { "2021": ["45"] }, porEstado: [] }, 2021, e)).toBe(true);
+    expect(puedeEditarExpediente({ cedula: "1", nombre: "M", porCaja: { "2022": ["45"] }, porEstado: [] }, 2021, e)).toBe(false);
+    expect(puedeEditarExpediente({ cedula: "1", nombre: "M", porCaja: {}, porEstado: ["2021-INACTIVO"] }, 2021, e)).toBe(true);
+    expect(puedeEditarExpediente({ cedula: "1", nombre: "M", porCaja: {}, porEstado: ["2021-ACTIVO"] }, 2021, e)).toBe(false);
+    expect(puedeEditarExpediente(null, 2021, e)).toBe(false);
+  });
+
+  it("lee y escribe listas de cajas", () => {
+    expect(leerListaCajas("45-48, 50 sin caja")).toEqual(["45", "46", "47", "48", "50", "sin-caja"]);
+    expect(textoListaCajas(["50", "46", "45", "47", "sin-caja"])).toBe("45-47, 50, sin caja");
   });
 });

@@ -1,0 +1,53 @@
+import type { ExpedienteBase } from "@bitacora/core";
+import { CAMPOS_REGISTRO, compararDocumento } from "@bitacora/core";
+
+// Exporta con la misma estructura del formato RegistroDoc: fila 1 con la
+// ubicacion fisica, fila 2 con el numero de cada columna, fila 3 con los
+// encabezados (los 15 fijos y "Fecha doc N / Documento N / Folio doc N") y
+// los expedientes desde la fila 4. Los revisados van con relleno amarillo,
+// como en el original. ExcelJS se carga solo al exportar.
+export async function exportarRegistroDoc(vigencia: number, expedientes: ExpedienteBase[], nombre: string) {
+  const { default: ExcelJS } = await import("exceljs");
+  const libro = new ExcelJS.Workbook();
+  const hoja = libro.addWorksheet("RegistroDoc", { views: [{ state: "frozen", ySplit: 3, xSplit: 1 }] });
+
+  const ordenados = [...expedientes].sort((a, b) => compararDocumento(a.documento, b.documento));
+  const maxDocs = Math.max(1, ...ordenados.map((e) => e.documentos.length));
+  const fijas = CAMPOS_REGISTRO.length;
+  const totalColumnas = fijas + maxDocs * 3;
+
+  const fila1: (string | number | null)[] = ["Vigencia:", vigencia, null, null, null, null, null, null, null, "UBICACIÓN FÍSICA DEL EXPEDIENTE"];
+  for (let n = 1; n <= maxDocs; n++) fila1[fijas + (n - 1) * 3] = n;
+  hoja.addRow(fila1);
+  hoja.addRow(Array.from({ length: totalColumnas }, (_, i) => i + 1));
+  const encabezados = CAMPOS_REGISTRO.map((c) => c.titulo);
+  for (let n = 1; n <= maxDocs; n++) encabezados.push(`Fecha doc ${n}`, `Documento ${n}`, `Folio doc ${n}`);
+  const enc = hoja.addRow(encabezados);
+  enc.font = { bold: true };
+  enc.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9E1F2" } };
+
+  for (const e of ordenados) {
+    const valores: (string | null)[] = CAMPOS_REGISTRO.map((c) => {
+      const v = e[c.campo];
+      return v === null || v === undefined || v === "" ? null : String(v);
+    });
+    for (const d of e.documentos) valores.push(d.fecha, d.tipo, d.folio);
+    const fila = hoja.addRow(valores);
+    if (e.revisado) {
+      for (let c = 1; c <= fijas + e.documentos.length * 3; c++) {
+        fila.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFF00" } };
+      }
+    }
+  }
+  hoja.getColumn(1).width = 14;
+  hoja.getColumn(1).numFmt = "@";
+  for (let c = 2; c <= 5; c++) hoja.getColumn(c).width = 20;
+
+  const buffer = await libro.xlsx.writeBuffer();
+  const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  const enlace = document.createElement("a");
+  enlace.download = `${nombre}.xlsx`;
+  enlace.href = url;
+  enlace.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}

@@ -246,6 +246,84 @@ describe("base institucional y log", () => {
   });
 });
 
+describe("monitor editando la base asignada", () => {
+  const exp = (documento: string, estado: string, extra: Record<string, unknown> = {}) => ({
+    documento, estado, cajaOrigen: "45", caja: "45", revisado: false, ...extra,
+  });
+  const bloque = (expedientes: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    vigencia: 2021, cajaOrigen: "45", expedientes, ...extra,
+  });
+  beforeEach(async () => {
+    await sembrar();
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "base/2021/bloques/45"), bloque({ a: exp("a", "INACTIVO"), b: exp("b", "ACTIVO") }));
+      await setDoc(doc(db, "base/2021/bloques/46"), { vigencia: 2021, cajaOrigen: "46", expedientes: { c: { ...exp("c", "INACTIVO"), cajaOrigen: "46" } } });
+      await setDoc(doc(db, "asignaciones/201"), { cedula: "201", nombre: "M1", porCaja: { "2021": ["45"] }, porEstado: [] });
+      await setDoc(doc(db, "asignaciones/202"), { cedula: "202", nombre: "M2", porCaja: {}, porEstado: ["2021-INACTIVO"] });
+    });
+  });
+
+  it("por caja de origen: edita un expediente de su caja", async () => {
+    const db = como("m1");
+    await assertSucceeds(setDoc(doc(db, "base/2021/bloques/45"), bloque({ a: exp("a", "INACTIVO", { caja: "12", revisado: true }), b: exp("b", "ACTIVO") }, { ultimo: "a" })));
+  });
+
+  it("no puede tocar dos expedientes a la vez ni una caja que no es suya", async () => {
+    const db = como("m1");
+    await assertFails(setDoc(doc(db, "base/2021/bloques/45"), bloque({ a: exp("a", "INACTIVO", { caja: "12" }), b: exp("b", "ACTIVO", { caja: "12" }) }, { ultimo: "a" })));
+    await assertFails(setDoc(doc(db, "base/2021/bloques/46"), { vigencia: 2021, cajaOrigen: "46", expedientes: { c: { ...exp("c", "INACTIVO", { caja: "9" }), cajaOrigen: "46" } }, ultimo: "c" }));
+  });
+
+  it("por vigencia y Estado: solo los de ese Estado", async () => {
+    const db = como("m2");
+    await assertSucceeds(setDoc(doc(db, "base/2021/bloques/45"), bloque({ a: exp("a", "INACTIVO", { caja: "12" }), b: exp("b", "ACTIVO") }, { ultimo: "a" })));
+    await assertFails(setDoc(doc(db, "base/2021/bloques/45"), bloque({ a: exp("a", "INACTIVO"), b: exp("b", "ACTIVO", { caja: "3" }) }, { ultimo: "b" })));
+  });
+
+  it("no puede confirmar cajas ni aceptar clasificaciones; RyC si", async () => {
+    await assertFails(setDoc(doc(como("m1"), "base/2021/bloques/45"), bloque({ a: exp("a", "INACTIVO", { caja: "12", cajaConfirmada: true }), b: exp("b", "ACTIVO") }, { ultimo: "a" })));
+    await assertFails(setDoc(doc(como("m1"), "base/2021/bloques/45"), bloque({ a: exp("a", "INACTIVO", { clasificacionAceptada: true }), b: exp("b", "ACTIVO") }, { ultimo: "a" })));
+    await assertSucceeds(setDoc(doc(como("ryc"), "base/2021/bloques/45"), bloque({ a: exp("a", "INACTIVO", { caja: "12", cajaConfirmada: true }), b: exp("b", "ACTIVO") })));
+  });
+
+  it("corrige un numero de documento asignado, moviendo la llave", async () => {
+    const db = como("m1");
+    await assertSucceeds(setDoc(doc(db, "base/2021/bloques/45"), bloque({ z: exp("z", "INACTIVO"), b: exp("b", "ACTIVO") }, { ultimo: "z", eliminado: "a" })));
+  });
+
+  it("sin asignacion no edita nada", async () => {
+    await env.withSecurityRulesDisabled((ctx) => deleteDoc(doc(ctx.firestore(), "asignaciones/201")));
+    await assertFails(setDoc(doc(como("m1"), "base/2021/bloques/45"), bloque({ a: exp("a", "INACTIVO", { caja: "12" }), b: exp("b", "ACTIVO") }, { ultimo: "a" })));
+  });
+
+  it("deja log a su nombre", async () => {
+    await assertSucceeds(setDoc(doc(como("m1"), "log/x"), { vigencia: 2021, documento: "a", en: ahora, porCedula: "201", porNombre: "M1", accion: "Edición", cambios: [] }));
+  });
+
+  it("solo RyC escribe asignaciones y planeacion", async () => {
+    await assertFails(setDoc(doc(como("m1"), "asignaciones/201"), { cedula: "201", nombre: "M1", porCaja: { "2021": ["45", "46"] }, porEstado: [] }));
+    await assertFails(setDoc(doc(como("m1"), "planeacion/2021-INACTIVA"), { vigencia: 2021, clasificacion: "INACTIVA", cajas: 14 }));
+    await assertSucceeds(setDoc(doc(como("ryc"), "planeacion/2021-INACTIVA"), { vigencia: 2021, clasificacion: "INACTIVA", cajas: 14 }));
+  });
+});
+
+describe("metas asignadas por RyC", () => {
+  beforeEach(sembrar);
+  const meta = (extra: Record<string, unknown> = {}) => ({ anio: 2021, clasificacion: "INACTIVA", cajas: 13, ...extra });
+
+  it("el monitor pone su meta mientras RyC no la asigne", async () => {
+    await assertSucceeds(setDoc(doc(como("m1"), "usuarios/201/metas/2021-INACTIVA"), meta()));
+    await assertFails(setDoc(doc(como("m1"), "usuarios/201/metas/2021-INACTIVA"), meta({ asignadaPor: "Yo mismo" })));
+  });
+
+  it("una meta asignada por RyC el monitor no la cambia ni la borra", async () => {
+    await assertSucceeds(setDoc(doc(como("ryc"), "usuarios/201/metas/2021-INACTIVA"), meta({ asignadaPor: "Ana" })));
+    await assertFails(setDoc(doc(como("m1"), "usuarios/201/metas/2021-INACTIVA"), meta({ cajas: 5 })));
+    await assertFails(deleteDoc(doc(como("m1"), "usuarios/201/metas/2021-INACTIVA")));
+  });
+});
+
 describe("director", () => {
   beforeEach(sembrar);
 

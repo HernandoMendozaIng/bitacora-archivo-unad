@@ -43,6 +43,16 @@ export interface ExpedienteBase extends FilaRegistro {
   unido: boolean;
   actualizadoEn: string | null;
   actualizadoPor: string | null;
+  // Etapa de gestion (opcionales: los expedientes importados no los traen).
+  // Clasificacion de la caja donde el monitor lo organizo (su bitacora).
+  clasificacionCaja?: "ACTIVA" | "INACTIVA" | null;
+  // RyC confirmo que la caja anotada es donde quedo el expediente.
+  cajaConfirmada?: boolean;
+  // RyC acepto que quede en una caja de otra clasificacion.
+  clasificacionAceptada?: boolean;
+  // Si el numero de documento estaba mal en la base y se corrigio.
+  documentoAnterior?: string | null;
+  motivoCorreccion?: string | null;
 }
 
 export const SIN_CAJA = "sin-caja";
@@ -103,12 +113,26 @@ export function unirRepetidos(filas: FilaRegistro[]): ExpedienteBase[] {
 
 // ---------- Alertas ----------
 
-export type Alerta = "caja-por-confirmar" | "documento-invalido";
+export type Alerta = "caja-por-confirmar" | "clasificacion-distinta" | "documento-invalido";
+
+// Clasificacion que le corresponde por el Estado del estudiante.
+export function clasificacionDeEstado(estado: string | null): "ACTIVA" | "INACTIVA" | null {
+  if (estado === "ACTIVO") return "ACTIVA";
+  if (estado === "INACTIVO") return "INACTIVA";
+  return null;
+}
 
 export function alertas(e: ExpedienteBase): Alerta[] {
   const lista: Alerta[] = [];
-  // Revisado pero sin caja: se gestiono sin anotar en que caja quedo.
-  if (e.revisado && !e.caja) lista.push("caja-por-confirmar");
+  // Revisado sin caja, o en una caja distinta a la de origen que RyC aun no
+  // confirma.
+  if (e.revisado && !e.cajaConfirmada && (!e.caja || e.caja !== e.cajaOrigen)) lista.push("caja-por-confirmar");
+  // Organizado en una caja de otra clasificacion (el Estado manda, pero se
+  // puede cambiar: queda la alerta hasta que RyC lo acepte).
+  const esperada = clasificacionDeEstado(e.estado);
+  if (e.clasificacionCaja && esperada && e.clasificacionCaja !== esperada && !e.clasificacionAceptada) {
+    lista.push("clasificacion-distinta");
+  }
   // En el Excel hay alguna fila con texto en vez de numero de documento.
   if (!/^\d+$/.test(e.documento)) lista.push("documento-invalido");
   return lista;
@@ -116,8 +140,69 @@ export function alertas(e: ExpedienteBase): Alerta[] {
 
 export const TEXTO_ALERTA: Record<Alerta, string> = {
   "caja-por-confirmar": "Caja por confirmar",
+  "clasificacion-distinta": "Clasificación distinta",
   "documento-invalido": "Documento no válido",
 };
+
+// ---------- Asignaciones ----------
+
+// Lo que RyC le asigna a un monitor para que pueda editar: cajas de origen
+// de una vigencia, o toda una vigencia y clasificacion (por Estado).
+export interface Asignacion {
+  cedula: string;
+  nombre: string;
+  // "2021" -> ["45", "46"]
+  porCaja: Record<string, string[]>;
+  // ["2021-INACTIVO"]
+  porEstado: string[];
+}
+
+export function puedeEditarExpediente(a: Asignacion | null, vigencia: number, e: ExpedienteBase): boolean {
+  if (!a) return false;
+  if ((a.porCaja[String(vigencia)] ?? []).includes(e.cajaOrigen)) return true;
+  return e.estado !== null && a.porEstado.includes(`${vigencia}-${e.estado}`);
+}
+
+// "45-48, 50, sin caja" -> ["45","46","47","48","50","sin-caja"]
+export function leerListaCajas(texto: string): string[] {
+  const cajas = new Set<string>();
+  for (const parte of texto.split(/[,;\s]+/).filter(Boolean)) {
+    if (/^sin/i.test(parte)) { cajas.add(SIN_CAJA); continue; }
+    const m = parte.match(/^(\d+)(?:-(\d+))?$/);
+    if (!m) continue;
+    for (let c = Number(m[1]); c <= Number(m[2] ?? m[1]); c++) cajas.add(String(c));
+  }
+  return [...cajas];
+}
+
+// ["45","46","47","50"] -> "45-47, 50"
+export function textoListaCajas(cajas: string[]): string {
+  const nums = cajas.filter((c) => /^\d+$/.test(c)).map(Number).sort((a, b) => a - b);
+  const tramos: string[] = [];
+  for (let i = 0; i < nums.length; i++) {
+    let j = i;
+    while (j + 1 < nums.length && nums[j + 1] === nums[j] + 1) j++;
+    tramos.push(i === j ? String(nums[i]) : `${nums[i]}-${nums[j]}`);
+    i = j;
+  }
+  if (cajas.includes(SIN_CAJA)) tramos.push("sin caja");
+  return tramos.join(", ");
+}
+
+// ---------- Planeacion ----------
+
+// Cuantas cajas deberian salir de una vigencia y clasificacion: lo decide
+// RyC; como referencia sugiero expedientes / 28 carpetas por caja.
+export const CARPETAS_POR_CAJA = 28;
+export function cajasSugeridas(expedientes: number): number {
+  return Math.ceil(expedientes / CARPETAS_POR_CAJA);
+}
+
+export const MOTIVOS_CORRECCION = [
+  "Mal escrito en la base",
+  "Mal ingresado al registrarlo",
+  "Otro",
+];
 
 // Clave de un expediente dentro de su bloque: el documento, sin los
 // caracteres que Firestore no admite en el nombre de un campo.
@@ -196,7 +281,7 @@ function resumenDocumentos(docs: DocumentoRegistro[]): string {
 
 // Que cambio entre dos versiones de un expediente, con los nombres de las
 // columnas del RegistroDoc, para el log.
-export function cambiosExpediente(antes: FilaRegistro, despues: FilaRegistro): CambioCampo[] {
+export function cambiosExpediente(antes: ExpedienteBase | FilaRegistro, despues: ExpedienteBase | FilaRegistro): CambioCampo[] {
   const cambios: CambioCampo[] = [];
   for (const { campo, titulo } of CAMPOS_REGISTRO) {
     if (mostrar(antes[campo]) !== mostrar(despues[campo])) {
@@ -205,6 +290,16 @@ export function cambiosExpediente(antes: FilaRegistro, despues: FilaRegistro): C
   }
   if (antes.revisado !== despues.revisado) {
     cambios.push({ campo: "Revisado", antes: mostrar(antes.revisado), despues: mostrar(despues.revisado) });
+  }
+  const extra = (e: ExpedienteBase | FilaRegistro) => e as Partial<ExpedienteBase>;
+  const clasif = (c?: string | null) => (c === "ACTIVA" ? "Activa" : c === "INACTIVA" ? "Inactiva" : null);
+  const gestion: [string, unknown, unknown][] = [
+    ["Clasificación de la caja", clasif(extra(antes).clasificacionCaja), clasif(extra(despues).clasificacionCaja)],
+    ["Caja confirmada", extra(antes).cajaConfirmada ?? false, extra(despues).cajaConfirmada ?? false],
+    ["Clasificación aceptada", extra(antes).clasificacionAceptada ?? false, extra(despues).clasificacionAceptada ?? false],
+  ];
+  for (const [campo, a, d] of gestion) {
+    if (mostrar(a) !== mostrar(d)) cambios.push({ campo, antes: mostrar(a), despues: mostrar(d) });
   }
   // Comparo campo por campo (no el JSON tal cual): el orden interno de las
   // propiedades no es un cambio.

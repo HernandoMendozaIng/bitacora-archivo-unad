@@ -50,6 +50,12 @@ export interface EntradaLog {
   cambios: CambioCampo[];
 }
 
+// Firestore no acepta campos en undefined: los opcionales que no tienen
+// valor simplemente no se guardan.
+function sinIndefinidos<T extends object>(o: T): T {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+}
+
 const bloquesCol = (vigencia: number) => collection(db, "base", String(vigencia), "bloques");
 const bloqueDoc = (vigencia: number, caja: string) => doc(db, "base", String(vigencia), "bloques", caja);
 
@@ -135,29 +141,101 @@ export async function importarBase(
 // Guarda los cambios de un expediente y deja constancia en el log de quien
 // cambio que. Va en una transaccion sobre el bloque para no pisar lo que
 // otra persona haya guardado en otro expediente de la misma caja.
-export async function guardarExpedienteBase(vigencia: number, antes: ExpedienteBase, despues: ExpedienteBase, quien: Autor) {
+export async function guardarExpedienteBase(
+  vigencia: number,
+  antes: ExpedienteBase,
+  despues: ExpedienteBase,
+  quien: Autor,
+  accion = "Edición",
+) {
   const cambios = cambiosExpediente(antes, despues);
   if (!cambios.length) return;
   const en = new Date().toISOString();
   const clave = claveExpediente(antes.documento);
-  const entrada: EntradaLog = {
-    vigencia,
-    documento: antes.documento,
-    en,
-    porCedula: quien.cedula,
-    porNombre: quien.nombre,
-    accion: "Edición",
-    cambios,
-  };
+  const entrada: EntradaLog = { vigencia, documento: antes.documento, en, porCedula: quien.cedula, porNombre: quien.nombre, accion, cambios };
   // El cambio y su registro en el log van juntos: o quedan los dos o ninguno.
+  // "ultimo" le dice a las reglas cual expediente del bloque se toco (un
+  // monitor solo puede tocar uno a la vez, y solo si esta asignado).
   await runTransaction(db, async (tx) => {
     const ref = bloqueDoc(vigencia, antes.cajaOrigen);
     const snap = await tx.get(ref);
     const bloque = snap.data() as Bloque | undefined;
     if (!bloque?.expedientes?.[clave]) throw new Error("El expediente ya no está en la base.");
-    tx.update(ref, new FieldPath("expedientes", clave), { ...despues, actualizadoEn: en, actualizadoPor: quien.nombre });
+    tx.update(ref, new FieldPath("expedientes", clave), sinIndefinidos({ ...despues, actualizadoEn: en, actualizadoPor: quien.nombre }), "ultimo", clave);
     tx.set(doc(collection(db, "log")), entrada);
   });
+}
+
+// El numero de documento es la llave del expediente: corregirlo es moverlo
+// de llave dentro de su bloque, dejando el numero anterior y el motivo.
+export async function corregirDocumento(
+  vigencia: number,
+  e: ExpedienteBase,
+  nuevo: string,
+  motivo: string,
+  quien: Autor,
+) {
+  const en = new Date().toISOString();
+  const anterior = claveExpediente(e.documento);
+  const clave = claveExpediente(nuevo);
+  const corregido: ExpedienteBase = sinIndefinidos({
+    ...e,
+    documento: nuevo,
+    documentoAnterior: e.documento,
+    motivoCorreccion: motivo,
+    actualizadoEn: en,
+    actualizadoPor: quien.nombre,
+  });
+  const base = { vigencia, en, porCedula: quien.cedula, porNombre: quien.nombre, accion: "Corrección de documento" };
+  const cambios = [
+    { campo: "Documento", antes: e.documento, despues: nuevo },
+    { campo: "Motivo", antes: "—", despues: motivo },
+  ];
+  await runTransaction(db, async (tx) => {
+    const ref = bloqueDoc(vigencia, e.cajaOrigen);
+    const bloque = (await tx.get(ref)).data() as Bloque | undefined;
+    if (!bloque?.expedientes?.[anterior]) throw new Error("El expediente ya no está en la base.");
+    if (bloque.expedientes[clave]) throw new Error(`El documento ${nuevo} ya existe en esta caja de origen.`);
+    const expedientes = { ...bloque.expedientes, [clave]: corregido };
+    delete expedientes[anterior];
+    tx.set(ref, { ...bloque, expedientes, ultimo: clave, eliminado: anterior });
+    // El log queda en los dos numeros, para encontrarlo por cualquiera.
+    tx.set(doc(collection(db, "log")), { ...base, documento: nuevo, cambios });
+    tx.set(doc(collection(db, "log")), { ...base, documento: e.documento, cambios });
+  });
+}
+
+// RyC confirma de una vez la caja de varios expedientes (por ejemplo, toda
+// la caja 12 que organizo un monitor). Un registro de log por expediente.
+export async function confirmarCajas(vigencia: number, expedientes: ExpedienteBase[], quien: Autor) {
+  const en = new Date().toISOString();
+  const porBloque = new Map<string, ExpedienteBase[]>();
+  for (const e of expedientes) porBloque.set(e.cajaOrigen, [...(porBloque.get(e.cajaOrigen) ?? []), e]);
+  let batch = writeBatch(db);
+  let ops = 0;
+  for (const [caja, grupo] of porBloque) {
+    const pares: unknown[] = [];
+    for (const e of grupo) {
+      pares.push(new FieldPath("expedientes", claveExpediente(e.documento), "cajaConfirmada"), true);
+      pares.push(new FieldPath("expedientes", claveExpediente(e.documento), "actualizadoEn"), en);
+      pares.push(new FieldPath("expedientes", claveExpediente(e.documento), "actualizadoPor"), quien.nombre);
+      const entrada: EntradaLog = {
+        vigencia, documento: e.documento, en, porCedula: quien.cedula, porNombre: quien.nombre,
+        accion: "Confirmación de caja", cambios: [{ campo: "Caja confirmada", antes: "No", despues: `Sí (caja ${e.caja})` }],
+      };
+      batch.set(doc(collection(db, "log")), entrada);
+      ops++;
+    }
+    const [primero, primerValor, ...resto] = pares;
+    batch.update(bloqueDoc(vigencia, caja), primero as FieldPath, primerValor, ...resto);
+    ops++;
+    if (ops > 400) {
+      await batch.commit();
+      batch = writeBatch(db);
+      ops = 0;
+    }
+  }
+  if (ops) await batch.commit();
 }
 
 export function escucharLog(vigencia: number, documento: string, onCambio: (log: EntradaLog[]) => void): Unsubscribe {

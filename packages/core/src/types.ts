@@ -82,6 +82,8 @@ export interface Meta {
   anio: number;
   clasificacion: Clasificacion | null;
   cajas: number;
+  // Si la puso Registro y Control, el monitor ya no la puede cambiar.
+  asignadaPor?: string | null;
 }
 
 export interface AvanceGrupo {
