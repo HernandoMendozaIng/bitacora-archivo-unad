@@ -6,8 +6,8 @@ rules_version = '2';
 // - Monitor: ve lo del equipo y edita solo lo suyo.
 // - Registro y Control (ryc): ve y edita todo, y crea las cuentas.
 // - Director: ve todo, no edita nada.
-// - Desarrollador (Hernando, la primera cuenta): todo lo de RyC, y nadie
-//   más puede asignar ni quitar ese acceso.
+// - Desarrollador (Hernando, la primera cuenta): todo lo de RyC, y es el
+//   único que asigna o quita los accesos de desarrollador y de director.
 // Antes de ingresar solo hay una sesión anónima, que alcanza para saber si
 // el sistema ya fue configurado y para buscar el acceso de una cédula.
 //
@@ -78,10 +78,11 @@ service cloud.firestore {
         && request.auth.token.email.split('@')[0].split('\\.')[0] == cedula;
     }
 
-    // El acceso de desarrollador solo lo toca el desarrollador (o el arranque).
+    // Las cuentas de desarrollador y de director solo las crea y administra
+    // el desarrollador: RyC no puede dar esos accesos ni tocar esas cuentas.
     function tocaDesarrollador() {
-      return request.resource.data.acceso == 'desarrollador'
-        || (resource != null && resource.data.acceso == 'desarrollador');
+      return request.resource.data.acceso in ['desarrollador', 'director']
+        || (resource != null && resource.data.acceso in ['desarrollador', 'director']);
     }
 
     function bloqueValido(caja) {
@@ -243,7 +244,7 @@ service cloud.firestore {
       allow create: if cuentaValida(uid)
         && ((esRyc() && (!tocaDesarrollador() || esDesarrollador())) || (arranque() && request.auth.uid == uid));
       allow update: if esRyc() && cuentaValida(uid) && (!tocaDesarrollador() || esDesarrollador());
-      allow delete: if esRyc() && (resource.data.acceso != 'desarrollador' || esDesarrollador());
+      allow delete: if esRyc() && (!(resource.data.acceso in ['desarrollador', 'director']) || esDesarrollador());
     }
 
     // Correo interno de cada cédula: se consulta antes de ingresar (con la

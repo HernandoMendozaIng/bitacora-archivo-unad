@@ -440,6 +440,12 @@ kbd {
 
 .filtros-base { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) 1.4fr; gap: 12px; align-items: end; }
 .filtros-base select, .filtros-base input { font-size: 15px; padding: 8px 10px; }
+.filtros-monitor { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 12px; align-items: end; margin-top: 12px; }
+.filtros-monitor select { font-size: 15px; padding: 8px 10px; }
+.resumen-caja {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  background: var(--surface-2); border-radius: var(--radius-sm); padding: 8px 12px; min-height: 42px;
+}
 .columnas-extra { margin-top: 14px; font-size: 14px; }
 .columnas-extra summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 .columnas-extra .acciones { margin-top: 10px; gap: 6px 16px; }
@@ -673,6 +679,7 @@ dialog.modal::backdrop { background: rgba(10, 18, 30, 0.5); backdrop-filter: blu
   .form-grid, .form-grid.tres { grid-template-columns: 1fr; }
   .filtros-base { grid-template-columns: 1fr 1fr; }
   .filtros-base .buscar { grid-column: 1 / -1; }
+  .filtros-monitor { grid-template-columns: 1fr; }
   .resumen-importacion { grid-template-columns: 1fr 1fr; }
   .doc-registro { grid-template-columns: 1fr 1fr !important; }
   .doc-registro .pagina { grid-column: 1 / -1; }

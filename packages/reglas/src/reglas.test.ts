@@ -129,7 +129,7 @@ describe("Registro y Control", () => {
 
   it("cambia accesos, desactiva cuentas y lista usuarios", async () => {
     const db = como("ryc");
-    await assertSucceeds(updateDoc(doc(db, "cuentas/m1"), { acceso: "director" }));
+    await assertSucceeds(updateDoc(doc(db, "cuentas/m1"), { acceso: "ryc" }));
     await assertSucceeds(updateDoc(doc(db, "cuentas/m2"), { activo: false }));
     await assertSucceeds(getDocs(collection(db, "usuarios")));
     await assertSucceeds(getDocs(collection(db, "cuentas")));
@@ -152,6 +152,16 @@ describe("desarrollador", () => {
     await assertSucceeds(setDoc(doc(db, "cuentas/m3"), cuenta("m3", "204", "ryc")));
     await assertSucceeds(updateDoc(doc(db, "usuarios/202/cajas/1_2021_INACTIVA"), { carpetas: 25 }));
     await assertSucceeds(getDocs(collection(db, "usuarios")));
+  });
+
+  it("RyC no crea directores ni toca sus cuentas; el desarrollador si", async () => {
+    const db = como("ryc");
+    await assertFails(setDoc(doc(db, "cuentas/d2"), cuenta("d2", "301", "director")));
+    await assertFails(updateDoc(doc(db, "cuentas/m1"), { acceso: "director" }));
+    await assertFails(updateDoc(doc(db, "cuentas/dir"), { activo: false }));
+    await assertFails(deleteDoc(doc(db, "cuentas/dir")));
+    await assertSucceeds(setDoc(doc(como("dev"), "cuentas/d2"), cuenta("d2", "301", "director")));
+    await assertSucceeds(updateDoc(doc(como("dev"), "cuentas/dir"), { activo: false }));
   });
 
   it("RyC no puede quitarle, cambiarle ni copiar el acceso de desarrollador", async () => {

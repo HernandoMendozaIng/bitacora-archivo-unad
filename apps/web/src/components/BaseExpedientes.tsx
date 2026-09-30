@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Asignacion, ExpedienteBase, FilaRegistro } from "@bitacora/core";
+import type { Asignacion, CajaPublica, ExpedienteBase, FilaRegistro, MonitorPublico } from "@bitacora/core";
 import {
   CAMPOS_REGISTRO,
   SIN_CAJA,
@@ -40,7 +40,9 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
   const [vigencia, setVigencia] = useState<number | "todas">("todas");
   const [porVigencia, setPorVigencia] = useState<Record<number, ExpedienteBase[]>>({});
   const [catalogo, setCatalogo] = useState<string[]>([]);
-  const [colores, setColores] = useState<Map<string, string>>(new Map());
+  const [monitores, setMonitores] = useState<MonitorPublico[]>([]);
+  const [monitorId, setMonitorId] = useState("");
+  const [cajaMonitor, setCajaMonitor] = useState("");
   const [caja, setCaja] = useState("");
   const [cajaActual, setCajaActual] = useState("");
   const [soloMios, setSoloMios] = useState(false);
@@ -57,8 +59,22 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
 
   useEffect(() => escucharVigencias(setVigencias), []);
   useEffect(() => escucharCatalogo(setCatalogo), []);
-  // Color de cada monitor, para resaltar lo que organizo.
-  useEffect(() => escucharEquipo((m) => setColores(new Map(m.filter((x) => x.color).map((x) => [x.id, x.color!])))), []);
+  // Monitores del equipo: su color resalta lo que organizaron, y RyC filtra
+  // por ellos y por sus cajas.
+  useEffect(() => escucharEquipo(setMonitores), []);
+  const colores = useMemo(() => new Map(monitores.filter((x) => x.color).map((x) => [x.id, x.color!])), [monitores]);
+  const monitor = monitores.find((m) => m.id === monitorId) ?? null;
+  // La caja como la nombra el monitor en su bitacora: numero, vigencia y
+  // clasificacion. Un expediente esta en ella si la base lo tiene en esa
+  // caja y esa clasificacion (y, si se sabe, lo organizo ese monitor).
+  const enCajaDe = (e: Fila, c: CajaPublica, m: MonitorPublico) =>
+    e.vigencia === c.anioDocumentos && e.caja === c.numero && e.clasificacionCaja === c.clasificacion &&
+    (!e.organizadoPor || e.organizadoPor === m.id);
+  const claveCajaMonitor = (c: CajaPublica) => `${c.anioDocumentos}|${c.numero}|${c.clasificacion}`;
+  const cajasDelMonitor = (monitor?.cajas ?? [])
+    .filter((c) => c.anioDocumentos !== null && c.clasificacion && (vigencia === "todas" || c.anioDocumentos === vigencia))
+    .sort((a, b) => (b.anioDocumentos ?? 0) - (a.anioDocumentos ?? 0) || Number(a.numero) - Number(b.numero));
+  const cajaElegida = cajasDelMonitor.find((c) => claveCajaMonitor(c) === cajaMonitor) ?? null;
 
   const elegidas = useMemo(
     () => (vigencias ?? []).map((v) => v.vigencia).filter((v) => vigencia === "todas" || v === vigencia),
@@ -77,7 +93,7 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
   );
   const variasVigencias = elegidas.length > 1;
 
-  useEffect(() => setPagina(0), [vigencia, caja, cajaActual, estado, revision, busqueda, soloMios]);
+  useEffect(() => setPagina(0), [vigencia, caja, cajaActual, estado, revision, busqueda, soloMios, monitorId, cajaMonitor]);
   const editable = (e: Fila) => esRyc || puedeEditarExpediente(asignacion, e.vigencia, e);
 
   // Opciones de caja: "vigencia|caja", para que con "Todas" no se mezcle la
@@ -95,13 +111,16 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
       .filter((e) => !caja || `${e.vigencia}|${e.cajaOrigen}` === caja)
       .filter((e) => !cajaActual || `${e.vigencia}|${e.caja}` === cajaActual)
       .filter((e) => !soloMios || editable(e))
+      .filter((e) => !monitor || (cajaElegida
+        ? enCajaDe(e, cajaElegida, monitor)
+        : e.organizadoPor === monitor.id || monitor.cajas.some((c) => enCajaDe(e, c, monitor))))
       .filter((e) => !estado || e.estado === estado)
       .filter((e) =>
         revision === "todos" ? true : revision === "revisados" ? e.revisado : revision === "pendientes" ? !e.revisado : alertas(e).length > 0,
       )
       .filter((e) => !q || `${e.documento} ${e.nombre} ${e.apellido1} ${e.apellido2}`.toLowerCase().includes(q))
       .sort((a, b) => compararDocumento(a.documento, b.documento) || b.vigencia - a.vigencia);
-  }, [expedientes, caja, cajaActual, estado, revision, busqueda, soloMios, asignacion, esRyc]);
+  }, [expedientes, caja, cajaActual, estado, revision, busqueda, soloMios, asignacion, esRyc, monitor, cajaElegida]);
 
   // El expediente abierto se refresca con lo que llega de la base (por si
   // otra persona lo cambia mientras esta abierto).
@@ -227,6 +246,42 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
                 <input id="b-q" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Documento o nombre" />
               </div>
             </div>
+            {(esRyc || puedeExportar) && (
+              <div className="filtros-monitor">
+                <div className="field">
+                  <label htmlFor="b-monitor">Monitor</label>
+                  <select id="b-monitor" value={monitorId} onChange={(e) => { setMonitorId(e.target.value); setCajaMonitor(""); }}>
+                    <option value="">Todos</option>
+                    {[...monitores].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => (
+                      <option key={m.id} value={m.id}>{m.nombre}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="b-caja-monitor">Caja del monitor</label>
+                  <select id="b-caja-monitor" value={cajaMonitor} disabled={!monitor} onChange={(e) => setCajaMonitor(e.target.value)}>
+                    <option value="">{monitor ? "Todas sus cajas" : "Elige un monitor"}</option>
+                    {cajasDelMonitor.map((c) => (
+                      <option key={claveCajaMonitor(c)} value={claveCajaMonitor(c)}>
+                        Caja {c.numero} · {c.anioDocumentos} {c.clasificacion === "ACTIVA" ? "Activa" : "Inactiva"}
+                        {c.fechaFin ? "" : " (en curso)"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {monitor && cajaElegida && (
+                  <ResumenCaja
+                    caja={cajaElegida}
+                    monitor={monitor}
+                    enBase={filtrados.length}
+                    porConfirmar={porConfirmar.length}
+                    puedeConfirmar={esRyc}
+                    confirmando={confirmando}
+                    onConfirmar={confirmarFiltrados}
+                  />
+                )}
+              </div>
+            )}
             {!esRyc && asignacion !== null && (
               <label className="casilla" style={{ marginTop: 12 }}>
                 <input type="checkbox" checked={soloMios} onChange={(e) => setSoloMios(e.target.checked)} />
@@ -357,4 +412,37 @@ function colorFila(e: ExpedienteBase, colores: Map<string, string>): React.CSSPr
   const color = e.organizadoPor ? colores.get(e.organizadoPor) : undefined;
   if (!e.revisado || !color) return undefined;
   return { ["--color-fila" as string]: color } as React.CSSProperties;
+}
+
+// Como va una caja de un monitor: cuantos de sus expedientes estan en la
+// base frente a las carpetas que anoto, y cuantos falta confirmar.
+function ResumenCaja({
+  caja, monitor, enBase, porConfirmar, puedeConfirmar, confirmando, onConfirmar,
+}: {
+  caja: CajaPublica;
+  monitor: MonitorPublico;
+  enBase: number;
+  porConfirmar: number;
+  puedeConfirmar: boolean;
+  confirmando: boolean;
+  onConfirmar: () => void;
+}) {
+  const faltan = caja.carpetas - enBase;
+  return (
+    <div className="resumen-caja">
+      <div>
+        <strong>Caja {caja.numero} de {monitor.nombre}</strong>
+        <div className="hint num">
+          {enBase} de {caja.carpetas} carpetas en la base
+          {faltan > 0 ? ` · faltan ${faltan} por enlazar` : faltan < 0 ? ` · ${-faltan} de más` : " · completa"}
+          {` · ${porConfirmar ? `${porConfirmar} por confirmar` : "todo confirmado"}`}
+        </div>
+      </div>
+      {puedeConfirmar && porConfirmar > 0 && (
+        <button className="btn-primary btn-sm" onClick={onConfirmar} disabled={confirmando}>
+          {confirmando ? "Confirmando…" : `Confirmar caja ${caja.numero} completa`}
+        </button>
+      )}
+    </div>
+  );
 }

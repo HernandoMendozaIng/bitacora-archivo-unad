@@ -150,8 +150,10 @@ export const NOMBRE_ACCESO: Record<Acceso, string> = {
   desarrollador: "Desarrollador",
 };
 
-// Los accesos que Registro y Control puede asignar.
-export const ACCESOS_ASIGNABLES: Acceso[] = ["monitor", "ryc", "director"];
+// Los accesos que cada quien puede asignar: RyC da monitor o RyC; el
+// director (y el desarrollador) solo los asigna el desarrollador.
+export const ACCESOS_ASIGNABLES: Acceso[] = ["monitor", "ryc"];
+export const ACCESOS_DESARROLLADOR: Acceso[] = ["monitor", "ryc", "director"];
 
 // El PIN es la contraseña de la cuenta: 6 digitos, el minimo que exige
 // Firebase para una contraseña.

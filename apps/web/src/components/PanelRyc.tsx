@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Acceso, Cuenta, Usuario } from "@bitacora/core";
-import { ACCESOS_ASIGNABLES, NOMBRE_ACCESO, pinValido } from "@bitacora/core";
+import { ACCESOS_ASIGNABLES, ACCESOS_DESARROLLADOR, NOMBRE_ACCESO, pinValido } from "@bitacora/core";
 import {
   IngresoError,
   actualizarCuenta,
@@ -137,6 +137,7 @@ function Usuarios({ yo }: { yo: Cuenta }) {
       {error && <div className="error-msg">{error}</div>}
 
       <NuevaCuenta
+        yo={yo}
         inicial={nuevo}
         onCreada={(a) => { setAviso(a); setNuevo(null); }}
       />
@@ -185,9 +186,10 @@ function Usuarios({ yo }: { yo: Cuenta }) {
           <tbody>
             {ordenadas.map((c) => {
               const soyYo = c.uid === yo.uid;
-              // La cuenta del desarrollador no la toca RyC (las reglas
-              // tampoco lo permiten): solo se muestra.
-              const protegida = c.acceso === "desarrollador" && yo.acceso !== "desarrollador";
+              // Las cuentas de desarrollador y de director no las toca RyC
+              // (las reglas tampoco lo permiten): solo se muestran.
+              const protegida = (c.acceso === "desarrollador" || c.acceso === "director") && yo.acceso !== "desarrollador";
+              const asignables = yo.acceso === "desarrollador" ? ACCESOS_DESARROLLADOR : ACCESOS_ASIGNABLES;
               return (
                 <tr key={c.uid}>
                   <td data-label="Nombre">
@@ -196,8 +198,8 @@ function Usuarios({ yo }: { yo: Cuenta }) {
                   </td>
                   <td data-label="Cédula" className="num">{c.cedula}</td>
                   <td data-label="Acceso">
-                    {c.acceso === "desarrollador" ? (
-                      <span className="pill done">Desarrollador</span>
+                    {c.acceso === "desarrollador" || protegida ? (
+                      <span className="pill done">{NOMBRE_ACCESO[c.acceso]}</span>
                     ) : (
                       <select
                         className="selector-chico"
@@ -206,7 +208,7 @@ function Usuarios({ yo }: { yo: Cuenta }) {
                         aria-label={`Acceso de ${c.nombre}`}
                         onChange={(e) => cambiar(c, { acceso: e.target.value as Acceso })}
                       >
-                        {ACCESOS_ASIGNABLES.map((a) => (
+                        {asignables.map((a) => (
                           <option key={a} value={a}>{NOMBRE_ACCESO[a]}</option>
                         ))}
                       </select>
@@ -242,9 +244,11 @@ function Usuarios({ yo }: { yo: Cuenta }) {
 }
 
 function NuevaCuenta({
+  yo,
   inicial,
   onCreada,
 }: {
+  yo: Cuenta;
   inicial: { cedula: string; nombre: string; tipologia: string } | null;
   onCreada: (aviso: Aviso) => void;
 }) {
@@ -306,7 +310,7 @@ function NuevaCuenta({
           <div className="field">
             <label htmlFor="nc-acceso">Acceso</label>
             <select id="nc-acceso" value={acceso} onChange={(e) => setAcceso(e.target.value as Acceso)}>
-              {ACCESOS_ASIGNABLES.map((a) => (
+              {(yo.acceso === "desarrollador" ? ACCESOS_DESARROLLADOR : ACCESOS_ASIGNABLES).map((a) => (
                 <option key={a} value={a}>{NOMBRE_ACCESO[a]}</option>
               ))}
             </select>
