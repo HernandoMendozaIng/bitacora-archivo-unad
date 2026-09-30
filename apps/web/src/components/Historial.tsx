@@ -1,3 +1,5 @@
+// Pestaña Historial: las cajas del monitor.
+
 import { useEffect, useRef, useState } from "react";
 import type { Caja, MonitorPublico } from "@bitacora/core";
 import { formatoCorto, hoyStr, listaNatural, mismaCaja, nombreGrupo, ordenarRecientes, posiblesDuplicados } from "@bitacora/core";
@@ -14,6 +16,7 @@ interface Props {
 // que hice antes de empezar a usar la bitacora.
 type Edicion = Caja | "nueva" | null;
 
+// Tabla de todas las cajas del monitor, con editar y registrar anteriores.
 export function Historial({ cedula, cajas, companeros }: Props) {
   const [editando, setEditando] = useState<Edicion>(null);
   const ordenadas = ordenarRecientes(cajas);

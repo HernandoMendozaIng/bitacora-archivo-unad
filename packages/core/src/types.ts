@@ -15,6 +15,7 @@ export interface Usuario {
   color?: string | null;
 }
 
+// Una caja esta abierta (en progreso) o ya se termino.
 export type EstadoCaja = "en_progreso" | "terminada";
 
 // Cuando una caja tiene varias jornadas de trabajo, el numero de carpetas
@@ -43,6 +44,7 @@ export interface Caja {
 // que para las que publica un compañero.
 export type CajaBase = Pick<Caja, "numero" | "carpetas" | "fechaInicio" | "fechaFin" | "anioDocumentos" | "clasificacion">;
 
+// Lo que el monitor marca al cerrar el dia.
 export type AccionDia = "inicio" | "misma" | "terminada";
 
 // Registro del cierre de jornada: lo que marco cada dia (sigo en la misma
@@ -65,6 +67,7 @@ export interface RegistroDiario {
 // veces me piden el consolidado de la quincena o del mes.
 export type TipoPeriodo = "semanal" | "quincenal" | "mensual";
 
+// Lo que va en un informe: el periodo, sus cajas culminadas y los totales.
 export interface ResumenPeriodo {
   tipo: TipoPeriodo;
   desde: string;
@@ -74,6 +77,7 @@ export interface ResumenPeriodo {
   totalCajas: number;
 }
 
+// La clasificacion de una caja: ACTIVA o INACTIVA (por el estado del estudiante).
 export type Clasificacion = "ACTIVA" | "INACTIVA";
 
 // Cuantas cajas de cada vigencia (año de los documentos) y clasificacion me
@@ -89,6 +93,7 @@ export interface Meta {
   asignadaPor?: string | null;
 }
 
+// Como va un monitor en un grupo: culminadas, en curso, meta y porcentaje.
 export interface AvanceGrupo {
   anio: number;
   clasificacion: Clasificacion;
@@ -110,6 +115,7 @@ export interface CajaPublica {
   compartidaCon: string | null;
 }
 
+// Resumen de un monitor en el directorio del equipo (sin cedula).
 export interface MonitorPublico {
   id: string;
   nombre: string;
@@ -134,6 +140,7 @@ export type Acceso = "monitor" | "ryc" | "director" | "desarrollador";
 // la de su acceso.
 export type Modo = "monitor" | "ryc" | "director";
 
+// Una cuenta de ingreso: a quien pertenece y que acceso tiene.
 export interface Cuenta {
   uid: string;
   cedula: string;

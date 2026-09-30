@@ -1,6 +1,9 @@
+// Ventana con el detalle de un expediente de la base: todos sus campos,
+// sus documentos, sus alertas y su log de cambios.
+
 import { useEffect, useRef, useState } from "react";
 import type { DocumentoRegistro, ExpedienteBase, FilaRegistro } from "@bitacora/core";
-import { CAMPOS_REGISTRO, MOTIVOS_CORRECCION, SIN_CAJA, TEXTO_ALERTA, alertas, clasificacionDeEstado } from "@bitacora/core";
+import { CAMPOS_REGISTRO, MOTIVOS_CORRECCION, SIN_CAJA, TEXTO_ALERTA, alertas, cambiosExpediente, clasificacionDeEstado } from "@bitacora/core";
 import { corregirDocumento, escucharLog, guardarExpedienteBase, type Autor, type EntradaLog } from "../lib/base";
 
 interface Props {
@@ -69,6 +72,8 @@ export function DetalleExpediente({ vigencia, expediente, catalogo, puedeEditar,
   }
 
   const alertasActuales = alertas(borrador);
+  // Si no hay nada distinto a lo guardado, el boton de guardar no hace nada.
+  const hayCambios = cambiosExpediente(expediente, borrador).length > 0;
   const esperada = clasificacionDeEstado(borrador.estado);
 
   return (
@@ -232,7 +237,9 @@ export function DetalleExpediente({ vigencia, expediente, catalogo, puedeEditar,
           <div className="derecha">
             <button type="button" className="btn-secondary" onClick={onCerrar}>Cerrar</button>
             {puedeEditar && (
-              <button type="submit" className="btn-primary" disabled={guardando}>{guardando ? "Guardando…" : "Guardar cambios"}</button>
+              <button type="submit" className="btn-primary" disabled={guardando || !hayCambios}>
+                {guardando ? "Guardando…" : hayCambios ? "Guardar cambios" : "Sin cambios"}
+              </button>
             )}
           </div>
         </div>

@@ -1,3 +1,6 @@
+// Pestaña Informe: arma la hoja del informe (semanal, quincenal o mensual;
+// individual o conjunto) y la descarga como imagen o PDF.
+
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toJpeg, toPng } from "html-to-image";
 import type { Caja, Grupo, Meta, TipoPeriodo, Usuario } from "@bitacora/core";
@@ -14,7 +17,9 @@ import {
   formatoCorto,
   hoyStr,
   inicioPeriodo,
+  mayuscula,
   mesLargo,
+  nombreArchivo,
   nombreGrupo,
   nombrePeriodo,
   parrafoPeriodo,
@@ -22,6 +27,8 @@ import {
   resumenPeriodo,
 } from "@bitacora/core";
 import type { useEquipo } from "../lib/useEquipo";
+import { useFirmas } from "../lib/useFirmas";
+import { descargar as descargarArchivo } from "../lib/descargar";
 import { HojaConjunta } from "./HojaConjunta";
 import "../styles/reporte.css";
 
@@ -77,6 +84,12 @@ export function Informe({ usuario, cajas, metas, equipo }: Props) {
   const marcoRef = useRef<HTMLDivElement>(null);
   const escala = useEscalaHoja(marcoRef, Boolean(desde));
   const logo = useImagenIncrustada("/logo-unad.png");
+  // Firmas que pueden salir en la hoja: la mia y, en el conjunto, la de
+  // cada compañero que tenga firma cargada.
+  const firmas = useFirmas([
+    usuario.idPublico ?? "",
+    ...equipo.grupos.flatMap((g) => g.miembros.filter((m) => m.firma).map((m) => m.id)),
+  ]);
 
   if (!desde) {
     return (
@@ -101,10 +114,10 @@ export function Informe({ usuario, cajas, metas, equipo }: Props) {
       const prefijo = modo === "conjunto" ? "informe-conjunto" : "informe";
       const base = `${prefijo}-${tipo}-${nombreArchivo(usuario.nombre)}-${desde}`;
       if (formato === "png") {
-        guardarArchivo(dataUrl, `${base}.png`);
+        descargarArchivo(dataUrl, `${base}.png`);
       } else {
         const pdf = await armarPdf(dataUrl);
-        guardarArchivo(URL.createObjectURL(pdf), `${base}.pdf`);
+        descargarArchivo(pdf, `${base}.pdf`);
       }
     } catch {
       setError(`No se pudo generar ${formato === "png" ? "la imagen" : "el PDF"}. Intenta de nuevo.`);
@@ -231,7 +244,7 @@ export function Informe({ usuario, cajas, metas, equipo }: Props) {
                 : firmantes(equipo.grupos)
               ).map((f) => (
                 <div className="bloque" key={f.id || f.nombre}>
-                  {equipo.firmas.get(f.id) ? <img src={equipo.firmas.get(f.id)} alt="" /> : <div className="sin-firma" />}
+                  {firmas.get(f.id) ? <img src={firmas.get(f.id)} alt="" /> : <div className="sin-firma" />}
                   <div className="linea">{f.nombre}</div>
                   <div className="cargo">{f.tipologia}</div>
                 </div>
@@ -263,6 +276,7 @@ interface PropsHoja {
   esPeriodoActual: boolean;
 }
 
+// El cuerpo del informe de un monitor: parrafo, cajas, avance y totales.
 function HojaIndividual({ usuario, cajas, metas, tipo, desde, esPeriodoActual }: PropsHoja) {
   const terminadas = [...(agruparPorPeriodo(tipo, cajas).get(desde) ?? [])].sort((a, b) =>
     (a.fechaFin ?? "").localeCompare(b.fechaFin ?? "") || Number(a.numero) - Number(b.numero),
@@ -462,22 +476,12 @@ async function armarPdf(dataUrl: string): Promise<Blob> {
   return pdf.output("blob");
 }
 
-function guardarArchivo(href: string, nombre: string) {
-  const enlace = document.createElement("a");
-  enlace.download = nombre;
-  enlace.href = href;
-  enlace.click();
-  if (href.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(href), 60_000);
-}
 
 function esWebKit() {
   const ua = navigator.userAgent;
   return (/AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg/.test(ua)) || /iPhone|iPad/.test(ua);
 }
 
-function mayuscula(texto: string) {
-  return texto.charAt(0).toUpperCase() + texto.slice(1);
-}
 
 // Lo que se lee en el selector: corto para semanas y quincenas, el nombre
 // del mes para el mensual.
@@ -491,14 +495,6 @@ function textoClasificacion(c: string | null) {
   return c === "ACTIVA" ? "Activa" : "Inactiva";
 }
 
-function nombreArchivo(nombre: string) {
-  return nombre
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)/g, "");
-}
 
 // La hoja mide siempre 900px (asi sale la imagen), pero en pantalla la
 // encojo para que quepa en el celular sin deslizar de lado. La escala es

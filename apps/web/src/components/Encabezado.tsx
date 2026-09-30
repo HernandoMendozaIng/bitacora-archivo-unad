@@ -1,3 +1,5 @@
+// Encabezado comun de todas las pantallas.
+
 import type { Usuario } from "@bitacora/core";
 import { useModo } from "../lib/modo";
 
@@ -12,6 +14,7 @@ interface Props {
   onSalir: () => void;
 }
 
+// Titulo de la pantalla y, a la derecha, quien entro con Perfil y Salir.
 export function Encabezado({ usuario, detalle, titulo = "Bitácora de Archivo", onPerfil, onSalir }: Props) {
   const { modo, puedeCambiar } = useModo();
   return (

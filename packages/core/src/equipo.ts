@@ -26,6 +26,7 @@ export function aMonitorPublico(usuario: Usuario & { idPublico: string }, firma:
   };
 }
 
+// Un grupo (vigencia + clasificacion) con los monitores que trabajan en el.
 export interface GrupoEquipo extends Grupo {
   // Siempre yo primero, y despues los compañeros por nombre.
   miembros: MonitorPublico[];
@@ -62,6 +63,7 @@ export function posiblesDuplicados(
   );
 }
 
+// Como va un monitor dentro de su grupo, al cierre de un periodo.
 export interface AvanceMiembro {
   monitor: MonitorPublico;
   asignadas: number | null;
@@ -73,6 +75,7 @@ export interface AvanceMiembro {
   periodo: { cajas: CajaPublica[]; carpetas: number };
 }
 
+// Como va todo el grupo: cada monitor, el total conjunto y lo del periodo.
 export interface AvanceEquipo extends Grupo {
   miembros: AvanceMiembro[];
   conjunto: { asignadas: number; culminadas: number; porcentaje: number | null };

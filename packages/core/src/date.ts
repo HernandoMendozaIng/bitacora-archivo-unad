@@ -6,15 +6,18 @@ function pad(n: number): string {
   return String(n).padStart(2, "0");
 }
 
+// La fecha de hoy como texto "AAAA-MM-DD", en la hora local del equipo.
 export function hoyStr(): string {
   const d = new Date();
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+// Convierte "AAAA-MM-DD" en un Date a la medianoche local (no UTC).
 export function aFechaLocal(fecha: string): Date {
   return new Date(`${fecha}T00:00:00`);
 }
 
+// "miercoles, 30 de septiembre de 2026"
 export function formatoLargo(fecha: string): string {
   return aFechaLocal(fecha).toLocaleDateString("es-CO", {
     weekday: "long",
@@ -24,6 +27,7 @@ export function formatoLargo(fecha: string): string {
   });
 }
 
+// "30 de sept"
 export function formatoCorto(fecha: string): string {
   return aFechaLocal(fecha).toLocaleDateString("es-CO", {
     day: "numeric",
@@ -31,11 +35,13 @@ export function formatoCorto(fecha: string): string {
   });
 }
 
+// Cuantos dias hay entre dos fechas, contando las dos (del 21 al 26 son 6).
 export function diasEntreInclusive(a: string, b: string): number {
   const ms = aFechaLocal(b).getTime() - aFechaLocal(a).getTime();
   return Math.round(ms / 86400000) + 1;
 }
 
+// Suma (o resta, con n negativo) dias a una fecha y la devuelve como texto.
 export function sumarDias(fecha: string, n: number): string {
   const d = aFechaLocal(fecha);
   d.setDate(d.getDate() + n);
@@ -52,6 +58,7 @@ export function claveLunes(fecha: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+// Si la fecha cae sabado (el dia de enviar el informe semanal).
 export function esSabado(fecha: string): boolean {
   return aFechaLocal(fecha).getDay() === 6;
 }

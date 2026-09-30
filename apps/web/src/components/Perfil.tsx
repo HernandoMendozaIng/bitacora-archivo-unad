@@ -1,3 +1,6 @@
+// Ventana de perfil: nombre, tipologia, color, firma, PIN y (para el
+// desarrollador) el modo de vista.
+
 import { useEffect, useRef, useState } from "react";
 import type { Usuario } from "@bitacora/core";
 import { COLORES_MONITOR, pinValido } from "@bitacora/core";

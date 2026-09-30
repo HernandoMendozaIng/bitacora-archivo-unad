@@ -9,12 +9,15 @@ export interface ModoApp {
   cambiar: (modo: Modo) => void;
 }
 
+// Contexto de React: cualquier pantalla puede saber el modo actual.
 export const ContextoModo = createContext<ModoApp>({ modo: "monitor", puedeCambiar: false, cambiar: () => {} });
 
+// Atajo para leer el modo desde un componente.
 export const useModo = () => useContext(ContextoModo);
 
 const LLAVE = "bitacora.modo";
 
+// El ultimo modo que eligio el desarrollador en este navegador.
 export function modoGuardado(): Modo {
   try {
     const m = localStorage.getItem(LLAVE);
@@ -24,6 +27,7 @@ export function modoGuardado(): Modo {
   }
 }
 
+// Recuerda el modo elegido en este navegador.
 export function guardarModo(modo: Modo) {
   try {
     localStorage.setItem(LLAVE, modo);

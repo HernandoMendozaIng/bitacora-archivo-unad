@@ -1,10 +1,13 @@
+// Base institucional de historias academicas (formato RegistroDoc):
+// importar, leer, guardar cambios con su log, confirmar cajas y corregir
+// numeros de documento.
+
 import {
   FieldPath,
   collection,
   doc,
   getDoc,
   getDocs,
-  onSnapshot,
   query,
   runTransaction,
   setDoc,
@@ -14,13 +17,14 @@ import {
 } from "firebase/firestore";
 import type { CambioCampo, ExpedienteBase } from "@bitacora/core";
 import { cambiosExpediente, claveExpediente, mezclarImportacion, unirCatalogo } from "@bitacora/core";
-import { db } from "../firebase";
+import { db, escucharConsulta, escucharDoc } from "../firebase";
 
 // La base institucional va por vigencia y, dentro, en un bloque por caja de
 // origen: base/{vigencia}/bloques/{cajaOrigen} con un mapa de expedientes.
 // Asi abrir una vigencia son ~50-75 lecturas y no 2.000 (el plan gratuito
 // de Firebase da 50.000 lecturas al dia para todo el equipo).
 
+// Resumen de una vigencia importada (cuantos expedientes, cuando, quien).
 export interface Vigencia {
   vigencia: number;
   expedientes: number;
@@ -34,6 +38,7 @@ interface Bloque {
   expedientes: Record<string, ExpedienteBase>;
 }
 
+// Quien hace un cambio: queda en el log y en "actualizado por".
 export interface Autor {
   cedula: string;
   nombre: string;
@@ -42,6 +47,7 @@ export interface Autor {
   idPublico?: string;
 }
 
+// Una entrada del log de cambios de un expediente.
 export interface EntradaLog {
   id?: string;
   vigencia: number;
@@ -62,14 +68,16 @@ function sinIndefinidos<T extends object>(o: T): T {
 const bloquesCol = (vigencia: number) => collection(db, "base", String(vigencia), "bloques");
 const bloqueDoc = (vigencia: number, caja: string) => doc(db, "base", String(vigencia), "bloques", caja);
 
+// Escucha las vigencias importadas, de la mas nueva a la mas vieja.
 export function escucharVigencias(onCambio: (v: Vigencia[]) => void): Unsubscribe {
-  return onSnapshot(collection(db, "base"), (snap) =>
+  return escucharConsulta(collection(db, "base"), (snap) =>
     onCambio(snap.docs.map((d) => d.data() as Vigencia).sort((a, b) => b.vigencia - a.vigencia)),
   );
 }
 
+// Escucha todos los expedientes de una vigencia (todos sus bloques).
 export function escucharBase(vigencia: number, onCambio: (e: ExpedienteBase[]) => void): Unsubscribe {
-  return onSnapshot(bloquesCol(vigencia), (snap) =>
+  return escucharConsulta(bloquesCol(vigencia), (snap) =>
     onCambio(snap.docs.flatMap((d) => Object.values((d.data() as Bloque).expedientes ?? {}))),
   );
 }
@@ -80,10 +88,12 @@ export async function leerBase(vigencia: number): Promise<ExpedienteBase[]> {
   return snap.docs.flatMap((d) => Object.values((d.data() as Bloque).expedientes ?? {}));
 }
 
+// Escucha la lista de tipos documentales (hoja Listas).
 export function escucharCatalogo(onCambio: (tipos: string[]) => void): Unsubscribe {
-  return onSnapshot(doc(db, "catalogo", "documentos"), (snap) => onCambio((snap.data()?.tipos as string[]) ?? []));
+  return escucharDoc(doc(db, "catalogo", "documentos"), (snap) => onCambio((snap.data()?.tipos as string[]) ?? []));
 }
 
+// Lo que paso al importar: cuantos se agregaron, actualizaron o conservaron.
 export interface ResultadoImportacion {
   bloques: number;
   agregados: number;
@@ -258,9 +268,10 @@ export async function confirmarCajas(vigencia: number, expedientes: ExpedienteBa
   if (ops) await batch.commit();
 }
 
+// Escucha el log de cambios de un expediente, del mas nuevo al mas viejo.
 export function escucharLog(vigencia: number, documento: string, onCambio: (log: EntradaLog[]) => void): Unsubscribe {
   const q = query(collection(db, "log"), where("vigencia", "==", vigencia), where("documento", "==", documento));
-  return onSnapshot(q, (snap) =>
+  return escucharConsulta(q, (snap) =>
     onCambio(snap.docs.map((d) => ({ ...(d.data() as EntradaLog), id: d.id })).sort((a, b) => b.en.localeCompare(a.en))),
   );
 }

@@ -1,3 +1,5 @@
+// Panel de Registro y Control: inicio, usuarios, base y asignaciones.
+
 import { useEffect, useState } from "react";
 import type { Acceso, Cuenta, Usuario } from "@bitacora/core";
 import { ACCESOS_ASIGNABLES, ACCESOS_DESARROLLADOR, NOMBRE_ACCESO, pinValido } from "@bitacora/core";
@@ -11,7 +13,6 @@ import {
   type Sesion,
 } from "../lib/cuentas";
 import { Encabezado } from "./Encabezado";
-import { Monitoreo } from "./Monitoreo";
 import { Inicio } from "./Inicio";
 import { BaseExpedientes } from "./BaseExpedientes";
 import { Asignaciones } from "./Asignaciones";
@@ -23,18 +24,17 @@ interface Props {
   onUsuario: (u: Usuario) => void;
 }
 
-type Vista = "inicio" | "usuarios" | "base" | "asignaciones" | "monitoreo";
+type Vista = "inicio" | "usuarios" | "base" | "asignaciones";
 const NOMBRE_VISTA: Record<Vista, string> = {
   inicio: "Inicio",
   usuarios: "Usuarios",
   base: "Base",
   asignaciones: "Asignaciones",
-  monitoreo: "Monitoreo",
 };
 
 // Registro y Control administra: crea las cuentas y los PIN, importa y
 // edita la base de historias academicas, planea las cajas, reparte metas y
-// asignaciones, y ve el mismo monitoreo que el Director.
+// asignaciones, y ve el mismo tablero de inicio que el Director.
 export function PanelRyc({ sesion, onSalir, onUsuario }: Props) {
   const [vista, setVista] = useState<Vista>("inicio");
   const [perfil, setPerfil] = useState(false);
@@ -64,7 +64,6 @@ export function PanelRyc({ sesion, onSalir, onUsuario }: Props) {
         />
       )}
       {vista === "asignaciones" && <Asignaciones por={sesion.usuario.nombre} />}
-      {vista === "monitoreo" && <Monitoreo />}
       {perfil && <Perfil usuario={sesion.usuario} firma={undefined} onCerrar={() => setPerfil(false)} onGuardado={onUsuario} />}
     </div>
   );
@@ -81,6 +80,8 @@ interface Aviso {
   pin: string;
 }
 
+// Pestaña Usuarios: crear cuentas, restablecer PIN, cambiar acceso y activar
+// o desactivar.
 function Usuarios({ yo }: { yo: Cuenta }) {
   const [cuentas, setCuentas] = useState<Cuenta[]>([]);
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
@@ -243,6 +244,7 @@ function Usuarios({ yo }: { yo: Cuenta }) {
   );
 }
 
+// Formulario "Nueva cuenta" con un PIN al azar ya puesto.
 function NuevaCuenta({
   yo,
   inicial,

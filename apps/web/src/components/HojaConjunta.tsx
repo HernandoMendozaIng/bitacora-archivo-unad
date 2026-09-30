@@ -15,6 +15,8 @@ interface Props {
   desde: string;
 }
 
+// El cuerpo del informe conjunto: una seccion por grupo con sus barras,
+// su parrafo y su tabla por monitor.
 export function HojaConjunta({ grupos, tipo, desde }: Props) {
   const color = new Map<string, string>();
   for (const g of grupos) {

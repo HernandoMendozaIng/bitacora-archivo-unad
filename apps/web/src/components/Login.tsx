@@ -1,3 +1,5 @@
+// Pantalla de ingreso.
+
 import { useEffect, useState } from "react";
 import { pinValido } from "@bitacora/core";
 import { IngresoError, configuracionInicial, ingresar, sistemaIniciado, type Sesion } from "../lib/cuentas";
@@ -35,6 +37,7 @@ export function Login({ onIngreso }: Props) {
   );
 }
 
+// Formulario de ingreso: cedula + PIN.
 function FormIngreso({ onIngreso }: Props) {
   const [cedula, setCedula] = useState("");
   const [pin, setPin] = useState("");
@@ -83,6 +86,7 @@ function FormIngreso({ onIngreso }: Props) {
   );
 }
 
+// Configuracion inicial: crea la cuenta del desarrollador (solo la primera vez).
 function FormInicial({ onIngreso }: Props) {
   const [cedula, setCedula] = useState("");
   const [nombre, setNombre] = useState("");

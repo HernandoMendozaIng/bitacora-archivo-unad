@@ -1,3 +1,4 @@
+import { paraBuscar } from "./texto";
 // La base institucional de historias academicas, con la misma estructura
 // del formato RegistroDoc: los 15 campos fijos y, por cada documento del
 // expediente, su fecha, su tipo (de la hoja "Listas") y su folio.
@@ -5,12 +6,14 @@
 // El Excel solo sirve para poblar esta base; desde aqui se podra exportar
 // otra vez en ese mismo formato por año, clasificacion o caja.
 
+// Un documento del expediente como va en el RegistroDoc: fecha, tipo y folio.
 export interface DocumentoRegistro {
   fecha: string | null; // "dd/mm/aaaa"; si el Excel no la trae, queda vacia
   tipo: string;
   folio: string | null; // "1", "6-8"
 }
 
+// Una fila del RegistroDoc: los 15 campos fijos y los documentos.
 export interface FilaRegistro {
   documento: string;
   nombre: string;
@@ -115,6 +118,7 @@ export function unirRepetidos(filas: FilaRegistro[]): ExpedienteBase[] {
 
 // ---------- Alertas ----------
 
+// Los avisos que puede tener un expediente de la base.
 export type Alerta = "caja-por-confirmar" | "clasificacion-distinta" | "documento-invalido";
 
 // Clasificacion que le corresponde por el Estado del estudiante.
@@ -124,6 +128,7 @@ export function clasificacionDeEstado(estado: string | null): "ACTIVA" | "INACTI
   return null;
 }
 
+// Las alertas que tiene hoy un expediente.
 export function alertas(e: ExpedienteBase): Alerta[] {
   const lista: Alerta[] = [];
   // Revisado sin caja, o en una caja distinta a la de origen que RyC aun no
@@ -159,6 +164,7 @@ export interface Asignacion {
   porEstado: string[];
 }
 
+// Si un monitor puede editar este expediente segun lo que RyC le asigno.
 export function puedeEditarExpediente(a: Asignacion | null, vigencia: number, e: ExpedienteBase): boolean {
   if (!a) return false;
   if ((a.porCaja[String(vigencia)] ?? []).includes(e.cajaOrigen)) return true;
@@ -196,6 +202,7 @@ export function textoListaCajas(cajas: string[]): string {
 // Cuantas cajas deberian salir de una vigencia y clasificacion: lo decide
 // RyC; como referencia sugiero expedientes / 28 carpetas por caja.
 export const CARPETAS_POR_CAJA = 28;
+// Cajas que deberian salir de N expedientes (a 28 carpetas por caja).
 export function cajasSugeridas(expedientes: number): number {
   return Math.ceil(expedientes / CARPETAS_POR_CAJA);
 }
@@ -214,14 +221,9 @@ export function claveExpediente(documento: string): string {
 
 // ---------- Catalogo de tipos documentales ----------
 
-function clave(texto: string): string {
-  return texto
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
-}
+// Dos nombres son el mismo tipo documental si solo cambian espacios,
+// mayusculas o tildes.
+const clave = paraBuscar;
 
 // Une las listas de tipos documentales de varios años sin repetir: dos
 // nombres son el mismo si solo cambian espacios, mayusculas o tildes.
@@ -234,6 +236,33 @@ export function unirCatalogo(...listas: string[][]): string[] {
     }
   }
   return [...vistos.values()];
+}
+
+// ---------- Nombres cortos para las tablas ----------
+
+// Los nombres de la hoja Listas son largos ("Copia de la cedula de
+// ciudadania"); en las columnas de pagina de las tablas se muestra una
+// version corta y el nombre completo queda al pasar el mouse y en el
+// detalle. El orden importa: primero los casos mas especificos.
+const CORTOS: [RegExp, string][] = [
+  [/c[eé]dula de ciudadan[ií]a/i, "Cédula"],
+  [/examen de estado|icfes/i, "ICFES"],
+  [/diploma de (grado o )?pregrado/i, "Diploma pregrado"],
+  [/acta de (grado o )?pregrado/i, "Acta pregrado"],
+  [/diploma de bachiller/i, "Diploma bachiller"],
+  [/acta de bachiller/i, "Acta bachiller"],
+  [/recibo de pago|soportes de pago/i, "Recibo de pago"],
+  [/certificado electoral/i, "Cert. electoral"],
+  [/descuentos por convenios/i, "Cert. descuentos"],
+  [/solicitudes acad[eé]micas/i, "Solicitudes"],
+  [/v[ií]ctimas/i, "Víctimas"],
+];
+
+// El nombre corto de un tipo documental (o el mismo, sin "Copia", si no esta en la lista).
+export function tipoCorto(tipo: string): string {
+  for (const [patron, corto] of CORTOS) if (patron.test(tipo)) return corto;
+  const sinCopia = tipo.replace(/^copia (de )?/i, "").trim();
+  return sinCopia.charAt(0).toUpperCase() + sinCopia.slice(1);
 }
 
 // ---------- Paginas por folio ----------
@@ -265,6 +294,7 @@ export function compararDocumento(a: string, b: string): number {
 
 // ---------- Log de cambios ----------
 
+// Un cambio en el log: que campo, que tenia antes y que tiene ahora.
 export interface CambioCampo {
   campo: string;
   antes: string;
@@ -359,8 +389,10 @@ export const CAMPOS_CONTROL = [
   "organizadoPor",
 ] as const;
 
+// Los datos de la hoja oculta "Control" para un expediente.
 export type Control = Partial<Record<(typeof CAMPOS_CONTROL)[number], string | boolean | null>>;
 
+// Los datos de control de un expediente, para la hoja oculta del Excel.
 export function aControl(e: ExpedienteBase): Control {
   return Object.fromEntries(CAMPOS_CONTROL.map((c) => [c, (e as unknown as Record<string, unknown>)[c] ?? null])) as Control;
 }

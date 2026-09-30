@@ -1,3 +1,6 @@
+// Pruebas del dictado por voz y de las paginas de cada expediente.
+// Se corren con `npm test`.
+
 import { describe, expect, it } from "vitest";
 import { aplicarNivel, cuadreCarpetas, textoCuadre, documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
 

@@ -1,3 +1,5 @@
+// Ventana para importar un Excel RegistroDoc a la base (solo RyC).
+
 import { useEffect, useRef, useState } from "react";
 import type { ExpedienteBase } from "@bitacora/core";
 import { alertas, conControl, leerListaCajas, unirRepetidos } from "@bitacora/core";

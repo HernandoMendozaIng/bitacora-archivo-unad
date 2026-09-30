@@ -1,3 +1,6 @@
+// Pestaña Asignaciones (RyC): planeacion de cajas, metas por monitor y que
+// puede editar cada uno en la base.
+
 import { useEffect, useMemo, useState } from "react";
 import type { Asignacion, Clasificacion, Cuenta, ExpedienteBase, Meta } from "@bitacora/core";
 import { cajasSugeridas, clasificacionDeEstado, leerListaCajas, textoListaCajas } from "@bitacora/core";
@@ -145,6 +148,7 @@ export function Asignaciones({ por }: { por: string }) {
   );
 }
 
+// Una fila de la tabla: las metas de un monitor y lo que puede editar.
 function FilaMonitor({
   monitor, vigencia, asignacion, metaDe, por, cajasOrigen,
 }: {

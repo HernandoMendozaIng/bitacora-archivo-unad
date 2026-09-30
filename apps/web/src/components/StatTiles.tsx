@@ -1,3 +1,5 @@
+// Las tres cifras de arriba del tablero del monitor.
+
 import type { Caja } from "@bitacora/core";
 import { formatoCorto, totalesHistoricos } from "@bitacora/core";
 
@@ -6,6 +8,7 @@ interface Props {
   cajaActiva: Caja | null;
 }
 
+// Carpetas y cajas culminadas, y la caja en curso.
 export function StatTiles({ cajas, cajaActiva }: Props) {
   const { totalCarpetas, totalCajas } = totalesHistoricos(cajas);
   return (

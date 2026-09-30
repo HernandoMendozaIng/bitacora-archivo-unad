@@ -1,6 +1,9 @@
+// Pruebas de la base RegistroDoc: importar, alertas, log y exportar.
+// Se corren con `npm test`.
+
 import { describe, expect, it } from "vitest";
 import type { FilaRegistro } from "./registro";
-import { aControl, conControl, alertas, leerListaCajas, puedeEditarExpediente, textoListaCajas, cambiosExpediente, compararDocumento, mezclarImportacion, paginasRegistro, unirCatalogo, unirRepetidos } from "./registro";
+import { tipoCorto, aControl, conControl, alertas, leerListaCajas, puedeEditarExpediente, textoListaCajas, cambiosExpediente, compararDocumento, mezclarImportacion, paginasRegistro, unirCatalogo, unirRepetidos } from "./registro";
 
 function fila(documento: string, extra: Partial<FilaRegistro> = {}): FilaRegistro {
   return {
@@ -161,5 +164,17 @@ describe("importar lo exportado por la app", () => {
     const [leido] = unirRepetidos([fila("7", { caja: "12" })]);
     const igual = conControl(leido, aControl(enBase));
     expect(mezclarImportacion([enBase], [igual]).conservados).toBe(1);
+  });
+});
+
+describe("tipoCorto", () => {
+  it("acorta los nombres largos de la hoja Listas", () => {
+    expect(tipoCorto("Copia de la cedula de ciudadanía")).toBe("Cédula");
+    expect(tipoCorto("Copia Examen de Estado ICFES")).toBe("ICFES");
+    expect(tipoCorto("Copia diploma de bachiller")).toBe("Diploma bachiller");
+    expect(tipoCorto("Copia Acta de grado o pregrado (Postgrado)")).toBe("Acta pregrado");
+    expect(tipoCorto("Recibo de Pago / Soportes de Pago")).toBe("Recibo de pago");
+    expect(tipoCorto("Copia libreta militar (opcional)")).toBe("Libreta militar (opcional)");
+    expect(tipoCorto("Hoja de vida")).toBe("Hoja de vida");
   });
 });

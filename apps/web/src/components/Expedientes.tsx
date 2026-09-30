@@ -1,3 +1,6 @@
+// Pestaña Expedientes (solo Hernando): dictado por voz de los expedientes
+// de cada caja, tabla por paginas, enlace con la base y exportacion.
+
 import { useEffect, useRef, useState } from "react";
 import type { Caja, DocumentoExpediente, Expediente } from "@bitacora/core";
 import {
@@ -206,6 +209,7 @@ function CajaExpedientes({ cedula, nombre, idPublico, caja, expedientes, onVolve
   const [nuevoAdicional, setNuevoAdicional] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
+  const [aviso, setAviso] = useState("");
   const [confirmarBorrado, setConfirmarBorrado] = useState<string | null>(null);
 
   // Cada vez que cambia lo dictado (por voz o escrito) vuelvo a llenar los
@@ -281,8 +285,10 @@ function CajaExpedientes({ cedula, nombre, idPublico, caja, expedientes, onVolve
     voz.detener();
     setGuardando(true);
     setError("");
+    setAviso("");
     try {
-      await guardarExpediente(cedula, {
+      const quien = `${borrador.apellidos.trim()} ${borrador.nombres.trim()}`.trim();
+      const envio = guardarExpediente(cedula, {
         id: borrador.id,
         cajaId: caja.id,
         cajaNumero: caja.numero,
@@ -292,6 +298,18 @@ function CajaExpedientes({ cedula, nombre, idPublico, caja, expedientes, onVolve
         documentos: borrador.documentos.map((d) => ({ nombre: d.nombre.trim(), paginas: Math.max(1, d.paginas) })),
         creadoEn: borrador.creadoEn ?? new Date().toISOString(),
       });
+      // Sin señal, Firestore guarda el expediente en este equipo y lo sube
+      // solo cuando vuelve la conexion; no hace falta quedarse esperando.
+      const resultado = await Promise.race([
+        envio.then(() => "subido" as const),
+        new Promise<"pendiente">((listo) => setTimeout(() => listo("pendiente"), 2500)),
+      ]);
+      envio.catch((err) => setError(`No se pudo subir ${quien}: ${mensajeError(err)}`));
+      setAviso(
+        resultado === "subido"
+          ? `Guardado: ${quien} (${documento}).`
+          : `Guardado en este equipo: ${quien}. Se sube a la base cuando vuelva la conexión.`,
+      );
       limpiar();
     } catch (err) {
       setError(mensajeError(err));
@@ -463,6 +481,7 @@ function CajaExpedientes({ cedula, nombre, idPublico, caja, expedientes, onVolve
           </div>
 
           {error && <div className="error-msg">{error}</div>}
+          {aviso && !error && <div className="ok-msg" role="status">{aviso}</div>}
           <div className="acciones">
             <button className="btn-primary" type="submit" disabled={guardando}>
               {guardando ? "Guardando…" : editando ? "Guardar cambios" : "Guardar expediente"}
@@ -480,9 +499,6 @@ function CajaExpedientes({ cedula, nombre, idPublico, caja, expedientes, onVolve
         <div className="card-head">
           <h2>Expedientes de la caja {caja.numero}</h2>
           <ExportarCaja caja={caja} />
-          <span className="hint">
-            {expedientes.length} de {caja.carpetas} carpetas <EstadoCuadre cuadre={cuadre} />
-          </span>
         </div>
         {expedientes.length > 0 && (
           <div style={{ padding: "0 20px 14px" }}>
@@ -514,6 +530,7 @@ function CajaExpedientes({ cedula, nombre, idPublico, caja, expedientes, onVolve
 }
 
 
+// Etiqueta con cuantas carpetas faltan o sobran en la caja.
 function EstadoCuadre({ cuadre }: { cuadre: ReturnType<typeof cuadreCarpetas> }) {
   if (cuadre.faltan) return <span className="pill progress">Faltan {cuadre.faltan}</span>;
   if (cuadre.sobran) return <span className="pill sobran">{cuadre.sobran} de más</span>;
@@ -589,6 +606,7 @@ function TablaPorPaginas({ expedientes, confirmarBorrado, onEditar, onBorrar }: 
   );
 }
 
+// Boton para exportar los expedientes de esta caja en formato RegistroDoc.
 function ExportarCaja({ caja }: { caja: Caja }) {
   const [estado, setEstado] = useState("");
   if (!caja.anioDocumentos) return null;

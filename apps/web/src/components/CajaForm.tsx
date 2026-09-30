@@ -1,8 +1,12 @@
+// Formulario para abrir una caja (se usa al empezar el dia y al cerrar una
+// caja y abrir la siguiente).
+
 import { useState } from "react";
 import type { MonitorPublico } from "@bitacora/core";
 import { listaNatural, nombreGrupo, posiblesDuplicados } from "@bitacora/core";
 import { mensajeError } from "../lib/repo";
 
+// Lo que se llena al abrir una caja.
 export interface ValoresCaja {
   numero: string;
   carpetas: number;

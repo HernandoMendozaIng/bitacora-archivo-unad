@@ -1,3 +1,6 @@
+// Pruebas de semanas, quincenas y meses.
+// Se corren con `npm test`.
+
 import { describe, expect, it } from "vitest";
 import { cierrePeriodo, descripcionPeriodo, finPeriodo, inicioPeriodo, siguientePeriodo } from "./periodo";
 

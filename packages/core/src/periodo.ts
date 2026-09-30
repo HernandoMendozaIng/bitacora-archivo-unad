@@ -12,6 +12,7 @@ export function inicioPeriodo(tipo: TipoPeriodo, fecha: string): string {
   return `${mes}01`;
 }
 
+// El primer dia del periodo que sigue (la otra semana, quincena o mes).
 export function siguientePeriodo(tipo: TipoPeriodo, desde: string): string {
   if (tipo === "semanal") return sumarDias(desde, 7);
   if (tipo === "quincenal" && desde.endsWith("-01")) return `${desde.slice(0, 8)}16`;
@@ -36,6 +37,7 @@ const NOMBRES: Record<TipoPeriodo, { nombre: string; articulo: string }> = {
   mensual: { nombre: "mes", articulo: "el" },
 };
 
+// "semana", "quincena" o "mes".
 export function nombrePeriodo(tipo: TipoPeriodo): string {
   return NOMBRES[tipo].nombre;
 }

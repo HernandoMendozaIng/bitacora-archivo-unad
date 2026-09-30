@@ -1,3 +1,6 @@
+// Pestaña Base: la base institucional de expedientes, con filtros, tabla
+// por paginas, detalle de cada expediente, importacion y exportacion.
+
 import { useEffect, useMemo, useState } from "react";
 import type { Asignacion, CajaPublica, ExpedienteBase, FilaRegistro, MonitorPublico } from "@bitacora/core";
 import {
@@ -7,6 +10,8 @@ import {
   alertas,
   compararDocumento,
   paginasRegistro,
+  paraBuscar,
+  tipoCorto,
   puedeEditarExpediente,
 } from "@bitacora/core";
 import { confirmarCajas, escucharBase, escucharCatalogo, escucharVigencias, type Autor, type Vigencia } from "../lib/base";
@@ -29,12 +34,16 @@ interface Props {
 const OPCIONALES = CAMPOS_REGISTRO.filter((c) => !["documento", "nombre", "apellido1", "apellido2"].includes(c.campo));
 
 type Revision = "todos" | "pendientes" | "revisados" | "alerta";
-const POR_PAGINA = 100;
+const POR_PAGINA = 50;
 
 // Cada fila sabe de que vigencia es: con "Todas" se ven juntas.
 type Fila = ExpedienteBase & { vigencia: number };
 const etiquetaCaja = (c: string) => (c === SIN_CAJA ? "Sin caja" : `Caja ${c}`);
 
+// La pantalla de la base. Segun quien la abre:
+// - RyC: importa, edita todo, confirma cajas y exporta.
+// - Monitor: ve todo y edita solo lo asignado.
+// - Director: ve y exporta.
 export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puedeExportar = false }: Props) {
   const [vigencias, setVigencias] = useState<Vigencia[] | null>(null);
   const [vigencia, setVigencia] = useState<number | "todas">("todas");
@@ -106,7 +115,8 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
   const cajasActuales = useMemo(() => opciones((e) => e.caja), [expedientes]);
 
   const filtrados = useMemo(() => {
-    const q = busqueda.trim().toLowerCase();
+    // Sin tildes ni mayusculas: "alvarez" encuentra a "ÁLVAREZ".
+    const q = paraBuscar(busqueda);
     return (expedientes ?? [])
       .filter((e) => !caja || `${e.vigencia}|${e.cajaOrigen}` === caja)
       .filter((e) => !cajaActual || `${e.vigencia}|${e.caja}` === cajaActual)
@@ -118,7 +128,7 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
       .filter((e) =>
         revision === "todos" ? true : revision === "revisados" ? e.revisado : revision === "pendientes" ? !e.revisado : alertas(e).length > 0,
       )
-      .filter((e) => !q || `${e.documento} ${e.nombre} ${e.apellido1} ${e.apellido2}`.toLowerCase().includes(q))
+      .filter((e) => !q || paraBuscar(`${e.documento} ${e.nombre} ${e.apellido1} ${e.apellido2}`).includes(q))
       .sort((a, b) => compararDocumento(a.documento, b.documento) || b.vigencia - a.vigencia);
   }, [expedientes, caja, cajaActual, estado, revision, busqueda, soloMios, asignacion, esRyc, monitor, cajaElegida]);
 
@@ -377,7 +387,12 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
                       {extras.map((c) => <td key={c.campo}>{String(e[c.campo] ?? "")}</td>)}
                       {Array.from({ length: numColumnasPagina }, (_, i) => {
                         const p = paginasPorFila[n][i];
-                        return <td key={i} className={p?.continua ? "pag continua" : "pag"}>{p?.tipo ?? ""}</td>;
+                        // Nombre corto en la tabla; el completo al pasar el mouse.
+                        return (
+                          <td key={i} className={p?.continua ? "pag continua" : "pag"} title={p?.tipo || undefined}>
+                            {p?.tipo ? tipoCorto(p.tipo) : ""}
+                          </td>
+                        );
                       })}
                     </tr>
                   ))}

@@ -1,6 +1,8 @@
+// Enlace de los expedientes dictados de una caja con la base institucional.
+
 import { useEffect, useMemo, useState } from "react";
 import type { Caja, Expediente, ExpedienteBase } from "@bitacora/core";
-import { esClasificacion } from "@bitacora/core";
+import { esClasificacion, paraBuscar } from "@bitacora/core";
 import { corregirDocumento, escucharBase, guardarExpedienteBase, type Autor } from "../lib/base";
 
 interface Props {
@@ -106,6 +108,8 @@ export function EnlaceBase({ caja, dictados, autor }: Props) {
   );
 }
 
+// Cuando un documento dictado no aparece en la base: buscar el expediente
+// por nombre y corregir su numero.
 function BuscarYCorregir({
   vigencia, dictado, base, autor, onCerrar,
 }: {
@@ -119,7 +123,7 @@ function BuscarYCorregir({
   const [motivo, setMotivo] = useState("Mal escrito en la base");
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
-  const norm = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const norm = paraBuscar;
   const resultados = q.trim().length < 3
     ? []
     : base.filter((e) => norm(`${e.apellido1} ${e.apellido2} ${e.nombre} ${e.documento}`).includes(norm(q.trim()))).slice(0, 12);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Caja, Meta, MonitorPublico, Usuario } from "@bitacora/core";
 import { aMonitorPublico, gruposVinculados } from "@bitacora/core";
-import { escucharEquipo, escucharFirmas, guardarFirma, publicarMonitor } from "./repo";
+import { escucharEquipo, escucharFirma, guardarFirma, publicarMonitor } from "./repo";
 import { prepararFirma, tieneFirma } from "./firma";
 
 // Mantiene mi resumen publicado en el directorio del equipo y me devuelve
@@ -9,19 +9,21 @@ import { prepararFirma, tieneFirma } from "./firma";
 // metas: publicar antes borraria mi avance del directorio por un instante.
 export function useEquipo(usuario: Usuario, cajas: Caja[], metas: Meta[], datosListos: boolean) {
   const [directorio, setDirectorio] = useState<MonitorPublico[]>([]);
-  const [firmas, setFirmas] = useState<Map<string, string> | null>(null);
+  // Solo miro MI firma (si existe o no): las de los demas las carga el
+  // informe cuando las necesita.
+  const [miFirma, setMiFirma] = useState<string | null | undefined>(undefined);
   const publicado = useRef("");
   const idPublico = usuario.idPublico;
 
   useEffect(() => escucharEquipo(setDirectorio), []);
-  useEffect(() => escucharFirmas(setFirmas), []);
+  useEffect(() => (idPublico ? escucharFirma(idPublico, setMiFirma) : undefined), [idPublico]);
 
   // La firma que venia fija en la app (la de Hernando) pasa a su perfil la
   // primera vez que entra, para que desde ahi todas las firmas funcionen
   // igual: cada quien la cambia o la quita desde Perfil.
   const sembrada = useRef(false);
   useEffect(() => {
-    if (!idPublico || !firmas || firmas.has(idPublico) || sembrada.current) return;
+    if (!idPublico || miFirma !== null || sembrada.current) return;
     sembrada.current = true;
     tieneFirma(usuario.cedula)
       .then(async (es) => {
@@ -30,9 +32,9 @@ export function useEquipo(usuario: Usuario, cajas: Caja[], metas: Meta[], datosL
         await guardarFirma(idPublico, png);
       })
       .catch(() => { sembrada.current = false; });
-  }, [idPublico, firmas, usuario.cedula]);
+  }, [idPublico, miFirma, usuario.cedula]);
 
-  const firma = Boolean(idPublico && firmas?.has(idPublico));
+  const firma = Boolean(miFirma);
   const yo = useMemo(
     () => (idPublico ? aMonitorPublico({ ...usuario, idPublico }, firma, cajas, metas) : null),
     [usuario, idPublico, firma, cajas, metas],
@@ -61,5 +63,5 @@ export function useEquipo(usuario: Usuario, cajas: Caja[], metas: Meta[], datosL
   );
   const grupos = useMemo(() => (yo ? gruposVinculados(yo, todos) : []), [yo, todos]);
 
-  return { yo, todos, grupos, firmas: firmas ?? new Map<string, string>() };
+  return { yo, todos, grupos, miFirma: miFirma ?? null };
 }

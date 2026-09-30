@@ -1,3 +1,6 @@
+// Pruebas del tablero de inicio: semanas, niveles del mapa y racha.
+// Se corren con `npm test`.
+
 import { describe, expect, it } from "vitest";
 import { nivelesCalor, rachaDias, semanasHasta, sumaPorSemana, sumarPorDia } from "./actividad";
 

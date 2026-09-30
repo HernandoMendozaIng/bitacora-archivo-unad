@@ -1,3 +1,6 @@
+// Pestaña Inicio (Director y RyC): cifras clave, mapa de actividad,
+// avance por semana, pendientes y una ficha por monitor.
+
 import { useEffect, useMemo, useState } from "react";
 import type { Asignacion, Evento, ExpedienteBase, MonitorPublico } from "@bitacora/core";
 import {
@@ -279,6 +282,7 @@ function fechaLocal(iso: string) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+// Una de las cifras clave de arriba.
 function Cifra({ titulo, valor, sub, alerta = false }: { titulo: string; valor: string | number; sub: string; alerta?: boolean }) {
   return (
     <div className="stat">
@@ -289,6 +293,7 @@ function Cifra({ titulo, valor, sub, alerta = false }: { titulo: string; valor: 
   );
 }
 
+// Una barra de avance con su texto ("12 de 13 · 92 %").
 function Progreso({ etiqueta, valor, total, sinTotal = "" }: { etiqueta: string; valor: number; total: number | null; sinTotal?: string }) {
   const p = total ? Math.min(100, Math.floor((valor / total) * 100)) : null;
   return (

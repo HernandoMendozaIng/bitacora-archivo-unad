@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+// Pantalla principal: ingreso, y despues el panel que corresponde a cada
+// persona (monitor, Registro y Control o Director).
+
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import type { Asignacion, Caja, Meta, Modo, RegistroDiario, Usuario } from "@bitacora/core";
 import { esSabado, hoyStr } from "@bitacora/core";
 import { Login } from "./components/Login";
@@ -8,11 +11,16 @@ import { Perfil } from "./components/Perfil";
 import { Encabezado } from "./components/Encabezado";
 import { HoyPanel } from "./components/HoyPanel";
 import { Historial } from "./components/Historial";
-import { Informe } from "./components/Informe";
-import { Expedientes } from "./components/Expedientes";
-import { BaseExpedientes } from "./components/BaseExpedientes";
-import { PanelRyc } from "./components/PanelRyc";
-import { PanelDirector } from "./components/PanelDirector";
+// Las pantallas grandes se descargan solo cuando se abren: un monitor no
+// baja el panel de RyC, y nadie baja el informe hasta que lo pide. Asi la
+// app abre mas rapido, sobre todo en el celular.
+const Informe = lazy(() => import("./components/Informe").then((m) => ({ default: m.Informe })));
+const Expedientes = lazy(() => import("./components/Expedientes").then((m) => ({ default: m.Expedientes })));
+const BaseExpedientes = lazy(() => import("./components/BaseExpedientes").then((m) => ({ default: m.BaseExpedientes })));
+const PanelRyc = lazy(() => import("./components/PanelRyc").then((m) => ({ default: m.PanelRyc })));
+const PanelDirector = lazy(() => import("./components/PanelDirector").then((m) => ({ default: m.PanelDirector })));
+
+const Cargando = () => <div className="card vacio">Cargando…</div>;
 import { escucharSesion, salir, type Sesion } from "./lib/cuentas";
 import { asignarIdPublico, escucharCajas, escucharMetas, escucharRegistroHoy } from "./lib/repo";
 import { nuevoIdPublico, tieneExpedientes } from "./lib/firma";
@@ -23,7 +31,7 @@ import { ContextoModo, guardarModo, modoGuardado } from "./lib/modo";
 type Vista = "hoy" | "historial" | "informe" | "expedientes" | "base";
 
 // Cada acceso tiene su propia pantalla: el monitor su bitacora, Registro y
-// Control su panel de administracion, y el Director el monitoreo.
+// Control su panel de administracion, y el Director el tablero de inicio.
 export default function App() {
   const [sesion, setSesion] = useState<Sesion | null | "cargando">("cargando");
 
@@ -38,6 +46,8 @@ export default function App() {
   return <ConSesion sesion={sesion} onSesion={setSesion} />;
 }
 
+// Con sesion abierta: decide que pantalla mostrar segun el acceso (o el
+// modo, si es el desarrollador).
 function ConSesion({ sesion, onSesion }: { sesion: Sesion; onSesion: (s: Sesion | null) => void }) {
   const esDesarrollador = sesion.cuenta.acceso === "desarrollador";
   const [modoElegido, setModoElegido] = useState<Modo>(modoGuardado);
@@ -52,13 +62,16 @@ function ConSesion({ sesion, onSesion }: { sesion: Sesion; onSesion: (s: Sesion 
   const conUsuario = (usuario: Usuario) => onSesion({ ...sesion, usuario });
   return (
     <ContextoModo.Provider value={contexto}>
-      {modo === "ryc" && <PanelRyc sesion={sesion} onSalir={cerrar} onUsuario={conUsuario} />}
-      {modo === "director" && <PanelDirector sesion={sesion} onSalir={cerrar} onUsuario={conUsuario} />}
-      {modo === "monitor" && <AppMonitor usuario={sesion.usuario} onUsuario={conUsuario} onSalir={cerrar} />}
+      <Suspense fallback={<div className="cargando">Cargando…</div>}>
+        {modo === "ryc" && <PanelRyc sesion={sesion} onSalir={cerrar} onUsuario={conUsuario} />}
+        {modo === "director" && <PanelDirector sesion={sesion} onSalir={cerrar} onUsuario={conUsuario} />}
+        {modo === "monitor" && <AppMonitor usuario={sesion.usuario} onUsuario={conUsuario} onSalir={cerrar} />}
+      </Suspense>
     </ContextoModo.Provider>
   );
 }
 
+// La app del monitor: escucha sus cajas, metas y jornada, y muestra el tablero.
 function AppMonitor({ usuario, onUsuario, onSalir }: { usuario: Usuario; onUsuario: (u: Usuario) => void; onSalir: () => void }) {
   const [cajas, setCajas] = useState<Caja[]>([]);
   const [metas, setMetas] = useState<Meta[]>([]);
@@ -192,15 +205,17 @@ function Tablero({ usuario, cajas, metas, datosListos, registroHoy, onUsuario, o
           companeros={equipo.todos.filter((m) => m.id !== equipo.yo?.id)}
         />
       )}
+      <Suspense fallback={<Cargando />}>
       {vista === "informe" && <Informe usuario={usuario} cajas={cajas} metas={metas} equipo={equipo} />}
       {vista === "expedientes" && conExpedientes && <Expedientes cedula={usuario.cedula} nombre={usuario.nombre} idPublico={usuario.idPublico} cajas={cajas} />}
       {vista === "base" && (
         <BaseExpedientes autor={{ cedula: usuario.cedula, nombre: usuario.nombre, idPublico: usuario.idPublico }} asignacion={asignacion} />
       )}
+      </Suspense>
       {editandoPerfil && (
         <Perfil
           usuario={usuario}
-          firma={usuario.idPublico ? equipo.firmas.get(usuario.idPublico) ?? null : null}
+          firma={equipo.miFirma}
           onCerrar={() => setEditandoPerfil(false)}
           onGuardado={(u) => onUsuario(u)}
         />

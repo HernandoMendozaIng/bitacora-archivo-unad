@@ -1,4 +1,5 @@
 import type { ExpedienteBase } from "@bitacora/core";
+import { descargar } from "./descargar";
 import { CAMPOS_CONTROL, CAMPOS_REGISTRO, aControl, compararDocumento } from "@bitacora/core";
 
 // Exporta con la misma estructura del formato RegistroDoc: fila 1 con la
@@ -64,10 +65,5 @@ export async function exportarRegistroDoc(
   for (let c = 2; c <= 5; c++) hoja.getColumn(c).width = 20;
 
   const buffer = await libro.xlsx.writeBuffer();
-  const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-  const enlace = document.createElement("a");
-  enlace.download = `${nombre}.xlsx`;
-  enlace.href = url;
-  enlace.click();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  descargar(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `${nombre}.xlsx`);
 }

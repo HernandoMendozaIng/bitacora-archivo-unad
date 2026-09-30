@@ -1,3 +1,6 @@
+// Pruebas de las fechas: lunes de la semana, sumar dias, rangos.
+// Se corren con `npm test`.
+
 import { describe, expect, it } from "vitest";
 import { claveLunes, diasEntreInclusive, esSabado, finDeMes, rangoLargo, sumarDias } from "./date";
 

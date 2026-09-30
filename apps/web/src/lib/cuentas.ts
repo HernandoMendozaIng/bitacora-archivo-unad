@@ -11,9 +11,9 @@ import {
   updatePassword,
   type User,
 } from "firebase/auth";
-import { collection, doc, getDoc, getDocs, onSnapshot, serverTimestamp, updateDoc, writeBatch, type Unsubscribe } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, serverTimestamp, updateDoc, writeBatch, type Unsubscribe } from "firebase/firestore";
 import type { Acceso, Cuenta, Usuario } from "@bitacora/core";
-import { auth, conectarAuth, db, firebaseConfig } from "../firebase";
+import { auth, borrarCacheLocal, conectarAuth, db, escucharConsulta, firebaseConfig } from "../firebase";
 import { nuevoIdPublico } from "./firma";
 
 // Ingreso con cedula + PIN. Por dentro cada persona es una cuenta de
@@ -32,6 +32,7 @@ const correoDe = (cedula: string, version: number) => `${cedula}.v${version}@${D
 
 export class IngresoError extends Error {}
 
+// Quien entro: su cuenta (acceso) y su perfil (nombre, tipologia...).
 export interface Sesion {
   cuenta: Cuenta;
   usuario: Usuario;
@@ -55,6 +56,7 @@ export function escucharSesion(onCambio: (sesion: Sesion | null) => void): () =>
   });
 }
 
+// Ingreso con cedula + PIN. Lanza IngresoError con un mensaje claro si falla.
 export async function ingresar(cedula: string, pin: string): Promise<Sesion> {
   if (!auth.currentUser) await signInAnonymously(auth);
   const acceso = await getDoc(doc(db, "accesos", cedula));
@@ -78,10 +80,15 @@ export async function ingresar(cedula: string, pin: string): Promise<Sesion> {
   }
 }
 
+// Salir cierra la sesion, borra lo guardado en el navegador y recarga la
+// pagina para empezar limpio en la pantalla de ingreso.
 export async function salir() {
   await signOut(auth);
+  await borrarCacheLocal().catch(() => {});
+  window.location.reload();
 }
 
+// Si ya se hizo la configuracion inicial (existe la primera cuenta).
 export async function sistemaIniciado(): Promise<boolean> {
   if (!auth.currentUser) await signInAnonymously(auth);
   return (await getDoc(doc(db, "config", "iniciado"))).exists();
@@ -104,6 +111,7 @@ async function crearCuentaFirebase(correo: string, pin: string): Promise<string>
   }
 }
 
+// Lo que RyC llena para crear una cuenta.
 export interface DatosCuentaNueva {
   cedula: string;
   nombre: string;
@@ -160,6 +168,7 @@ export async function configuracionInicial(datos: Omit<DatosCuentaNueva, "acceso
   return sesion;
 }
 
+// RyC crea la cuenta de otra persona con el PIN que eligio.
 export async function crearCuenta(datos: DatosCuentaNueva) {
   const previo = await getDoc(doc(db, "accesos", datos.cedula));
   if (previo.exists()) throw new IngresoError("Esa cédula ya tiene cuenta. Si olvidó el PIN, restablécelo.");
@@ -184,6 +193,7 @@ export async function restablecerPin(cuenta: Cuenta, pin: string) {
   await batch.commit();
 }
 
+// Cambia el PIN propio; pide el actual para confirmar.
 export async function cambiarMiPin(actual: string, nuevo: string) {
   const user = auth.currentUser;
   if (!user?.email) throw new IngresoError("Vuelve a ingresar e intenta de nuevo.");
@@ -195,14 +205,17 @@ export async function cambiarMiPin(actual: string, nuevo: string) {
   await updatePassword(user, nuevo);
 }
 
+// Cambia el acceso, el estado (activa) o el nombre de una cuenta.
 export async function actualizarCuenta(uid: string, cambios: Partial<Pick<Cuenta, "acceso" | "activo" | "nombre">>) {
   await updateDoc(doc(db, "cuentas", uid), cambios);
 }
 
+// Escucha todas las cuentas (solo RyC y el director pueden).
 export function escucharCuentas(onCambio: (cuentas: Cuenta[]) => void): Unsubscribe {
-  return onSnapshot(collection(db, "cuentas"), (snap) => onCambio(snap.docs.map((d) => d.data() as Cuenta)));
+  return escucharConsulta(collection(db, "cuentas"), (snap) => onCambio(snap.docs.map((d) => d.data() as Cuenta)));
 }
 
+// Lee todos los perfiles una vez (solo RyC y el director pueden).
 export async function listarUsuarios(): Promise<Usuario[]> {
   return (await getDocs(collection(db, "usuarios"))).docs.map((d) => d.data() as Usuario);
 }

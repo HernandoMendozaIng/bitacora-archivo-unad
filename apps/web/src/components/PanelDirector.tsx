@@ -1,9 +1,10 @@
+// Panel del Director: tablero de inicio y base (solo consulta y exportar).
+
 import { useState } from "react";
 import type { Usuario } from "@bitacora/core";
 import { NOMBRE_ACCESO } from "@bitacora/core";
 import type { Sesion } from "../lib/cuentas";
 import { Encabezado } from "./Encabezado";
-import { Monitoreo } from "./Monitoreo";
 import { Inicio } from "./Inicio";
 import { BaseExpedientes } from "./BaseExpedientes";
 import { Perfil } from "./Perfil";
@@ -18,7 +19,7 @@ interface Props {
 // base (que puede exportar en formato RegistroDoc).
 export function PanelDirector({ sesion, onSalir, onUsuario }: Props) {
   const [perfil, setPerfil] = useState(false);
-  const [vista, setVista] = useState<"inicio" | "monitoreo" | "base">("inicio");
+  const [vista, setVista] = useState<"inicio" | "base">("inicio");
   return (
     <div className="wrap">
       <Encabezado
@@ -30,11 +31,9 @@ export function PanelDirector({ sesion, onSalir, onUsuario }: Props) {
       />
       <nav className="tabs" role="tablist" aria-label="Secciones">
         <button role="tab" className="tab" aria-selected={vista === "inicio"} onClick={() => setVista("inicio")}>Inicio</button>
-        <button role="tab" className="tab" aria-selected={vista === "monitoreo"} onClick={() => setVista("monitoreo")}>Monitoreo</button>
         <button role="tab" className="tab" aria-selected={vista === "base"} onClick={() => setVista("base")}>Base</button>
       </nav>
       {vista === "inicio" && <Inicio />}
-      {vista === "monitoreo" && <Monitoreo />}
       {vista === "base" && (
         <BaseExpedientes autor={{ cedula: sesion.cuenta.cedula, nombre: sesion.usuario.nombre }} puedeExportar />
       )}

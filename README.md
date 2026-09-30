@@ -1,26 +1,45 @@
 # Bitácora de Archivo — UNAD
 
-Registro diario de cajas y carpetas para el monitoreo de archivo, con informe
-semanal descargable como imagen para el director.
-
-## Estructura (monorepo)
-
-```
-apps/web/        App de React + Vite + Firebase (lo que se despliega)
-packages/core/   Tipos y lógica compartida (fechas, semanas, totales)
-firestore.rules  Reglas de seguridad de la base de datos
-firebase.json    Configuración del proyecto Firebase
-```
+Sistema para reorganizar las historias académicas de la UNAD: la bitácora
+diaria de cada monitor, la base institucional de expedientes (formato
+RegistroDoc) y el seguimiento de Registro y Control y del Director.
 
 ## Cómo funciona
 
-- Cada monitor entra con su **cédula** (sin clave). Si es la primera vez,
-  crea su perfil ahí mismo con su nombre.
-- Cada día marca si sigue en la misma caja o si ya la terminó.
-- El **historial** guarda cada caja con sus carpetas, fechas y clasificación.
-- El **informe semanal** arma una hoja con el logo de la UNAD, el nombre del
-  monitor y las cajas terminadas esa semana, y se descarga como PNG con un
-  clic — eso es lo que se le manda al director.
+- **Ingreso:** cédula + PIN de 6 dígitos. Las cuentas las crea Registro y
+  Control; la primera cuenta (desarrollador) se crea en la configuración
+  inicial.
+- **Monitor:** registra su jornada y sus cajas, sus metas, su informe
+  (semanal, quincenal o mensual, individual o conjunto) y edita en la base
+  solo lo que RyC le asignó.
+- **Registro y Control:** crea cuentas, importa el Excel RegistroDoc, planea
+  cajas, asigna metas y trabajo, confirma cajas y exporta.
+- **Director:** tablero de inicio y base (solo consulta y exportar).
+- **Desarrollador:** todo, y cambia entre los tres modos desde su perfil.
+
+## Mapa del código
+
+```
+packages/core/src/      Lógica sin pantallas, con sus pruebas (*.test.ts)
+  date.ts, periodo.ts     Fechas, semanas, quincenas y meses
+  report.ts               Informes, metas y avance por vigencia
+  equipo.ts               Vínculos entre monitores e informe conjunto
+  expedientes.ts          Dictado por voz y páginas de cada expediente
+  registro.ts             Base RegistroDoc: importar, alertas, log, exportar
+  actividad.ts            Cifras del tablero de inicio
+  texto.ts                Utilidades de texto (tildes, mayúsculas...)
+apps/web/src/
+  App.tsx                 Qué pantalla ve cada persona
+  firebase.ts             Conexión con Firebase y caché local
+  lib/                    Lectura y escritura en la base (repo, base, cuentas...)
+  components/             Pantallas y partes de la interfaz
+  styles/                 Estilos (global.css) y la hoja del informe
+packages/reglas/        Pruebas de las reglas de seguridad (emulador)
+firestore.rules         Reglas de seguridad de la base de datos
+```
+
+Regla práctica: si algo se puede calcular sin tocar la pantalla ni la base,
+va en `packages/core` con su prueba; `apps/web` solo muestra y guarda.
 
 ## Desarrollo local
 
@@ -34,6 +53,7 @@ npm run dev
 | ------------------- | ----------------------------------------------- |
 | `npm run dev`       | Levanta la app en http://localhost:5173         |
 | `npm test`          | Corre los tests de `packages/core` (Vitest)     |
+| `npm run test:reglas` | Prueba las reglas de seguridad en el emulador (necesita Java) |
 | `npm run typecheck` | Revisa tipos de TypeScript en todo el monorepo  |
 | `npm run build`     | Compila la app a `apps/web/dist`                |
 

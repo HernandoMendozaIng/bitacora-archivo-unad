@@ -1,9 +1,13 @@
+// Lectura y escritura de los datos de cada monitor en Firestore: cajas,
+// jornadas, metas, directorio del equipo, firmas y expedientes dictados.
+// Las funciones "escuchar..." avisan cada vez que algo cambia en la base
+// y devuelven una funcion para dejar de escuchar.
+
 import {
   addDoc,
   collection,
   deleteDoc,
   doc,
-  onSnapshot,
   runTransaction,
   setDoc,
   updateDoc,
@@ -12,7 +16,7 @@ import {
 } from "firebase/firestore";
 import type { Caja, Clasificacion, Expediente, Meta, MonitorPublico, RegistroDiario } from "@bitacora/core";
 import { hoyStr, idCaja, mismaCaja, nombreGrupo, esClasificacion } from "@bitacora/core";
-import { db } from "../firebase";
+import { db, escucharConsulta, escucharDoc } from "../firebase";
 
 // Todo queda debajo de "usuarios/{cedula}" -cada monitor ve solo sus
 // propias cajas. Si algun dia el director quiere ver el archivo de todos
@@ -72,29 +76,32 @@ function sinId({ id: _id, ...caja }: Caja): Caja {
   return caja;
 }
 
+// Escucha las cajas de un monitor: avisa cada vez que cambian.
 export function escucharCajas(
   cedula: string,
   onCambio: (cajas: Caja[]) => void,
 ): Unsubscribe {
-  return onSnapshot(cajasCol(cedula), (snap) => {
+  return escucharConsulta(cajasCol(cedula), (snap) => {
     onCambio(snap.docs.map((d) => ({ ...(d.data() as Caja), id: d.id })));
   });
 }
 
+// Escucha lo que el monitor marco hoy al cerrar la jornada (o null).
 export function escucharRegistroHoy(
   cedula: string,
   onCambio: (registro: RegistroDiario | null) => void,
 ): Unsubscribe {
-  return onSnapshot(registroDoc(cedula, hoyStr()), (snap) => {
+  return escucharDoc(registroDoc(cedula, hoyStr()), (snap) => {
     onCambio(snap.exists() ? (snap.data() as RegistroDiario) : null);
   });
 }
 
+// Escucha las metas del monitor (cuantas cajas tiene asignadas por grupo).
 export function escucharMetas(
   cedula: string,
   onCambio: (metas: Meta[]) => void,
 ): Unsubscribe {
-  return onSnapshot(metasCol(cedula), (snap) => {
+  return escucharConsulta(metasCol(cedula), (snap) => {
     onCambio(
       snap.docs.map((d) => {
         const m = d.data() as Partial<Meta> & { anio: number; cajas: number };
@@ -114,6 +121,7 @@ export async function guardarMeta(cedula: string, meta: Meta & { clasificacion: 
   await batch.commit();
 }
 
+// Quita una meta: ese grupo vuelve a quedar "sin definir".
 export async function borrarMeta(cedula: string, meta: Meta) {
   await deleteDoc(metaDoc(cedula, meta));
 }
@@ -122,19 +130,22 @@ export async function borrarMeta(cedula: string, meta: Meta) {
 // y todos lo leen para vincularse. Es poca gente, asi que escucho la
 // coleccion entera.
 export function escucharEquipo(onCambio: (monitores: MonitorPublico[]) => void): Unsubscribe {
-  return onSnapshot(collection(db, "monitores"), (snap) => {
+  return escucharConsulta(collection(db, "monitores"), (snap) => {
     onCambio(snap.docs.map((d) => d.data() as MonitorPublico));
   });
 }
 
+// Guarda mi resumen en el directorio del equipo.
 export async function publicarMonitor(monitor: MonitorPublico) {
   await setDoc(monitorDoc(monitor.id), monitor);
 }
 
+// Le da a un perfil viejo su id para el directorio del equipo.
 export async function asignarIdPublico(cedula: string, idPublico: string) {
   await updateDoc(doc(db, "usuarios", cedula), { idPublico });
 }
 
+// Cambia nombre, tipologia y color del perfil.
 export async function actualizarPerfil(cedula: string, cambios: { nombre: string; rol: string; color?: string | null }) {
   await updateDoc(doc(db, "usuarios", cedula), cambios);
 }
@@ -143,20 +154,23 @@ export async function actualizarPerfil(cedula: string, cambios: { nombre: string
 // la leen todos porque el informe conjunto lleva la de cada integrante.
 // Va en Firestore y no en Storage porque es una imagen chica (la achico
 // al cargarla) y asi no hace falta activar otro servicio.
-export function escucharFirmas(onCambio: (firmas: Map<string, string>) => void): Unsubscribe {
-  return onSnapshot(collection(db, "firmas"), (snap) => {
-    onCambio(new Map(snap.docs.map((d) => [d.id, (d.data() as { png: string }).png])));
-  });
+// Escucha UNA firma (no toda la coleccion): cada firma pesa hasta 250 KB,
+// asi que solo se descargan las que la pantalla de verdad muestra.
+export function escucharFirma(idPublico: string, onCambio: (png: string | null) => void): Unsubscribe {
+  return escucharDoc(doc(db, "firmas", idPublico), (snap) => onCambio(snap.exists() ? (snap.data() as { png: string }).png : null));
 }
 
+// Guarda (o reemplaza) la firma del monitor.
 export async function guardarFirma(idPublico: string, png: string) {
   await setDoc(doc(db, "firmas", idPublico), { id: idPublico, png });
 }
 
+// Quita la firma: los informes salen solo con el nombre.
 export async function borrarFirma(idPublico: string) {
   await deleteDoc(doc(db, "firmas", idPublico));
 }
 
+// Lo que se necesita para abrir una caja nueva.
 export interface DatosNuevaCaja {
   numero: string;
   carpetas: number;
@@ -198,6 +212,7 @@ export async function iniciarCaja(datos: DatosNuevaCaja, fecha: string) {
   });
 }
 
+// Registra que hoy el monitor siguio en la misma caja.
 export async function registrarMisma(cedula: string, caja: Caja) {
   const fecha = hoyStr();
   const registro: RegistroDiario = {
@@ -210,6 +225,7 @@ export async function registrarMisma(cedula: string, caja: Caja) {
   await setDoc(registroDoc(cedula, fecha), registro);
 }
 
+// Cierra la caja de hoy y, si se indica, abre la siguiente, todo junto.
 export async function terminarCaja(
   cedula: string,
   caja: Caja,
@@ -268,14 +284,17 @@ export async function registrarCajaAnterior(cedula: string, caja: Caja) {
   });
 }
 
+// Cambia datos de una caja desde el historial.
 export async function actualizarCaja(cedula: string, caja: Caja, cambios: Partial<Caja>) {
   await updateDoc(cajaDoc(cedula, caja.id ?? caja.numero), cambios);
 }
 
+// Borra una caja del historial.
 export async function eliminarCaja(cedula: string, caja: Caja) {
   await deleteDoc(cajaDoc(cedula, caja.id ?? caja.numero));
 }
 
+// Convierte un error en un mensaje para mostrar en pantalla.
 export function mensajeError(e: unknown): string {
   if (e instanceof CajaDuplicadaError) return e.message;
   return "No se pudo guardar. Revisa tu conexión e intenta de nuevo.";
@@ -287,17 +306,20 @@ function expedientesCol(cedula: string) {
   return collection(db, "usuarios", cedula, "expedientes");
 }
 
+// Escucha los expedientes dictados por Hernando.
 export function escucharExpedientes(cedula: string, onCambio: (expedientes: Expediente[]) => void): Unsubscribe {
-  return onSnapshot(expedientesCol(cedula), (snap) => {
+  return escucharConsulta(expedientesCol(cedula), (snap) => {
     onCambio(snap.docs.map((d) => ({ ...(d.data() as Expediente), id: d.id })));
   });
 }
 
+// Guarda un expediente dictado: si trae id lo actualiza, si no lo crea.
 export async function guardarExpediente(cedula: string, { id, ...expediente }: Expediente) {
   if (id) await setDoc(doc(expedientesCol(cedula), id), expediente);
   else await addDoc(expedientesCol(cedula), expediente);
 }
 
+// Borra un expediente dictado.
 export async function borrarExpediente(cedula: string, id: string) {
   await deleteDoc(doc(expedientesCol(cedula), id));
 }

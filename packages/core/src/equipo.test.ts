@@ -1,3 +1,6 @@
+// Pruebas del trabajo en equipo: vinculos, cajas repetidas y avance conjunto.
+// Se corren con `npm test`.
+
 import { describe, expect, it } from "vitest";
 import type { CajaPublica, MonitorPublico } from "./types";
 import { avanceEquipo, gruposVinculados, parrafoEquipo, posiblesDuplicados } from "./equipo";

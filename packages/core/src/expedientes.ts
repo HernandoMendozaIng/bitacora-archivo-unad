@@ -1,3 +1,5 @@
+import { sinTildes } from "./texto";
+import { compararDocumento } from "./registro";
 // Expedientes que Hernando dicta por voz mientras revisa cada caja, para
 // despues pasarlos con calma a la base de datos oficial en Excel.
 //
@@ -5,6 +7,7 @@
 // ICFES" es decir que tiene los cuatro; lo que falte se salta y lo que
 // sigue sube de pagina; lo adicional va despues del ultimo de la secuencia.
 
+// El orden fijo de los documentos de un expediente.
 export const SECUENCIA = ["Documento de identidad", "Diploma de bachiller", "Acta de bachiller", "ICFES"] as const;
 
 // El diploma y el acta son de bachiller salvo que se diga "pregrado"; si
@@ -14,12 +17,14 @@ export type Nivel = "bachiller" | "pregrado";
 const DIPLOMA = /^diploma( de)?( bachiller| pregrado)?$/i;
 const ACTA = /^acta( de)?( bachiller| pregrado)?$/i;
 
+// El nombre del documento en la posicion dada, segun el nivel (bachiller o pregrado).
 export function nombreSecuencia(posicion: number, nivel: Nivel): string {
   if (posicion === 1) return `Diploma de ${nivel}`;
   if (posicion === 2) return `Acta de ${nivel}`;
   return SECUENCIA[posicion];
 }
 
+// Bachiller o pregrado segun los documentos del expediente.
 export function nivelDe(documentos: DocumentoExpediente[]): Nivel {
   return documentos.some((d) => /pregrado|hoja de vida/i.test(d.nombre)) ? "pregrado" : "bachiller";
 }
@@ -34,11 +39,13 @@ export function aplicarNivel(documentos: DocumentoExpediente[]): DocumentoExpedi
   });
 }
 
+// Un documento de un expediente dictado y cuantas paginas ocupa.
 export interface DocumentoExpediente {
   nombre: string;
   paginas: number;
 }
 
+// Un expediente dictado por Hernando en una de sus cajas.
 export interface Expediente {
   id?: string;
   cajaId: string;
@@ -51,6 +58,7 @@ export interface Expediente {
   creadoEn: string;
 }
 
+// Un documento con las paginas donde empieza y termina.
 export interface DocumentoConPaginas extends DocumentoExpediente {
   desde: number;
   hasta: number;
@@ -67,6 +75,7 @@ export function paginar(documentos: DocumentoExpediente[]): DocumentoConPaginas[
   });
 }
 
+// "3" o "4–5" para mostrar en la tabla.
 export function textoPaginas(d: { desde: number; hasta: number }): string {
   return d.desde === d.hasta ? String(d.desde) : `${d.desde}–${d.hasta}`;
 }
@@ -91,12 +100,14 @@ export function posicionEnSecuencia(nombre: string): number {
   return /^documento de identidad$/i.test(n) ? 0 : -1;
 }
 
+// Los documentos de la secuencia que no tiene el expediente.
 export function faltantes(documentos: DocumentoExpediente[]): string[] {
   const tiene = new Set(documentos.map((d) => posicionEnSecuencia(d.nombre)));
   const nivel = nivelDe(documentos);
   return SECUENCIA.map((_, i) => nombreSecuencia(i, nivel)).filter((_, i) => !tiene.has(i));
 }
 
+// Los documentos que no son de la secuencia (Sisben, hoja de vida...).
 export function adicionales<T extends DocumentoExpediente>(documentos: T[]): T[] {
   return documentos.filter((d) => posicionEnSecuencia(d.nombre) === -1);
 }
@@ -125,6 +136,7 @@ export interface CuadreCarpetas {
   sobran: number;
 }
 
+// Compara los expedientes registrados con las carpetas de la caja.
 export function cuadreCarpetas(carpetas: number, registrados: number): CuadreCarpetas {
   return {
     carpetas,
@@ -134,6 +146,7 @@ export function cuadreCarpetas(carpetas: number, registrados: number): CuadreCar
   };
 }
 
+// El aviso para mostrar segun el cuadre (faltan, sobran o completa).
 export function textoCuadre(c: CuadreCarpetas): string {
   if (c.faltan) {
     return `Faltan ${c.faltan} ${c.faltan === 1 ? "expediente" : "expedientes"} por registrar: la caja tiene ${c.carpetas} carpetas y llevas ${c.registrados}.`;
@@ -148,12 +161,7 @@ export function textoCuadre(c: CuadreCarpetas): string {
 // como numero (por largo y luego cifra a cifra) para que 9.876.543 quede
 // antes que 1.096.372.845, sin pasar por Number con cedulas muy largas.
 export function ordenarPorDocumento<T extends { documento: string }>(expedientes: T[]): T[] {
-  const clave = (d: string) => d.replace(/\D/g, "").replace(/^0+/, "");
-  return [...expedientes].sort((a, b) => {
-    const x = clave(a.documento);
-    const y = clave(b.documento);
-    return x.length - y.length || x.localeCompare(y);
-  });
+  return [...expedientes].sort((a, b) => compararDocumento(a.documento, b.documento));
 }
 
 // ---------- Interpretacion del dictado ----------
@@ -161,9 +169,6 @@ export function ordenarPorDocumento<T extends { documento: string }>(expedientes
 // Dos versiones del mismo dictado con las mismas posiciones: "base"
 // conserva las tildes (para nombres y documentos adicionales) y "plano" las
 // quita (para reconocer palabras clave aunque el dictado las escriba mal).
-function sinTildes(texto: string): string {
-  return [...texto].map((c) => c.normalize("NFD").replace(/[\u0300-\u036f]/g, "")).join("");
-}
 
 function preparar(texto: string): { base: string; plano: string } {
   const base = texto.normalize("NFC").toLowerCase().replace(/[;:]/g, ",").replace(/\s+/g, " ").trim();
@@ -309,6 +314,7 @@ function valorDeTramo(piezas: Pieza[]): string {
   return grupos.map(String).join("");
 }
 
+// Cambia los numeros dictados en palabras por cifras: "uno cero ocho" -> "108".
 export function numerosEnCifras(texto: string): string {
   const palabras = texto.split(/(\s+)/);
   const salida: string[] = [];
@@ -346,6 +352,7 @@ export function numerosEnCifras(texto: string): string {
   return salida.join("");
 }
 
+// Lo que se saca de un dictado: documento, apellidos, nombres y documentos.
 export interface Dictado {
   documento: string;
   apellidos: string;

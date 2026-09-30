@@ -5,6 +5,7 @@ import type { Control, DocumentoRegistro, FilaRegistro } from "@bitacora/core";
 // que es lo que dice si un expediente ya fue revisado. ExcelJS se quedaba
 // sin memoria con estos archivos.
 
+// Lo que se saca de un Excel RegistroDoc.
 export interface LecturaRegistro {
   vigencia: number | null;
   filas: FilaRegistro[];
@@ -38,6 +39,8 @@ function conRelleno(c: Celda): boolean {
   return Boolean(c?.s?.patternType && c.s.patternType !== "none");
 }
 
+// Lee el Excel: filas de la hoja RegistroDoc, tipos de la hoja Listas y,
+// si la tiene, la hoja oculta Control.
 export async function leerRegistroDoc(archivo: File): Promise<LecturaRegistro> {
   const XLSX = await import("xlsx");
   const libro = XLSX.read(await archivo.arrayBuffer(), {

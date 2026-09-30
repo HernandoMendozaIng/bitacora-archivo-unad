@@ -16,6 +16,7 @@ export function agruparPorPeriodo(tipo: TipoPeriodo, cajas: Caja[]): Map<string,
   return periodos;
 }
 
+// Resumen de un periodo: sus fechas, las cajas culminadas y sus totales.
 export function resumenPeriodo(tipo: TipoPeriodo, desde: string, cajas: Caja[]): ResumenPeriodo {
   return {
     tipo,
@@ -27,6 +28,7 @@ export function resumenPeriodo(tipo: TipoPeriodo, desde: string, cajas: Caja[]):
   };
 }
 
+// Carpetas y cajas culminadas desde siempre (solo cajas terminadas).
 export function totalesHistoricos(cajas: Caja[]) {
   const terminadas = cajas.filter((c) => c.estado === "terminada");
   return {
@@ -60,11 +62,13 @@ export function cajasEnProceso<T extends CajaBase>(tipo: TipoPeriodo, desde: str
     .sort((a, b) => Number(a.numero) - Number(b.numero));
 }
 
+// Un grupo de trabajo: una vigencia (año de los documentos) y una clasificacion.
 export interface Grupo {
   anio: number;
   clasificacion: Clasificacion;
 }
 
+// Si el texto es una clasificacion valida (ACTIVA o INACTIVA).
 export function esClasificacion(c: string | null | undefined): c is Clasificacion {
   return c === "ACTIVA" || c === "INACTIVA";
 }
@@ -75,14 +79,17 @@ export function idCaja(numero: string, anio: number | null, clasificacion: strin
   return anio !== null && clasificacion ? `${numero}_${anio}_${clasificacion}` : numero;
 }
 
+// Dos cajas son la misma si coinciden numero, año y clasificacion.
 export function mismaCaja(a: CajaBase, b: CajaBase): boolean {
   return a.numero === b.numero && a.anioDocumentos === b.anioDocumentos && a.clasificacion === b.clasificacion;
 }
 
+// Texto unico para un grupo, sirve como llave: "2021-INACTIVA".
 export function claveGrupo(g: Grupo): string {
   return `${g.anio}-${g.clasificacion}`;
 }
 
+// Si una caja pertenece al grupo (mismo año y clasificacion).
 export function enGrupo(c: CajaBase, g: Grupo): boolean {
   return c.anioDocumentos === g.anio && c.clasificacion === g.clasificacion;
 }
@@ -107,6 +114,7 @@ export function gruposTrabajados(cajas: CajaBase[], metas: Meta[] = []): Grupo[]
   return [...grupos.values()].sort((a, b) => b.anio - a.anio || a.clasificacion.localeCompare(b.clasificacion));
 }
 
+// Cuantas cajas le asignaron a alguien en ese grupo (null si no hay meta).
 export function metaDe(metas: Meta[], g: Grupo): number | null {
   return metas.find((m) => m.anio === g.anio && m.clasificacion === g.clasificacion)?.cajas ?? null;
 }
@@ -140,11 +148,13 @@ export function avancePorGrupo(
   });
 }
 
+// ["a", "b", "c"] -> "a, b y c", como se escribe en un informe.
 export function listaNatural(items: string[]): string {
   if (items.length <= 1) return items.join("");
   return `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`;
 }
 
+// Elige la palabra en singular o plural segun el numero.
 export function plural(n: number, uno: string, varios: string): string {
   return n === 1 ? uno : varios;
 }

@@ -7,6 +7,7 @@ const FIRMANTES = ["81521d288c9bb66a4e3e37715bfe0e51919cef7ee4292829681da08a8ce8
 // La seccion de expedientes es solo para Hernando.
 export const tieneExpedientes = (cedula: string) => tieneFirma(cedula);
 
+// Si la cedula es la de Hernando (comparando el SHA-256, no la cedula).
 export async function tieneFirma(cedula: string): Promise<boolean> {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cedula));
   const hex = [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");

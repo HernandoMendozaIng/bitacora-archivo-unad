@@ -1,3 +1,5 @@
+// Tarjeta "Avance por vigencia" del tablero del monitor.
+
 import { useState } from "react";
 import type { AvanceGrupo, Caja, Clasificacion, Meta } from "@bitacora/core";
 import { avancePorGrupo, claveGrupo, nombreGrupo } from "@bitacora/core";
@@ -75,6 +77,7 @@ interface Companero {
   avance: AvanceGrupo;
 }
 
+// Un grupo (año + clasificacion): su barra de avance, su meta y los compañeros.
 function FilaGrupo({
   cedula, avance, companeros, asignadaPor,
 }: {

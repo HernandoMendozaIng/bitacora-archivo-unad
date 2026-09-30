@@ -8,6 +8,7 @@ export interface Evento {
   quien: string;
 }
 
+// Suma los valores de los eventos de cada dia: fecha -> total.
 export function sumarPorDia(eventos: Evento[]): Map<string, number> {
   const dias = new Map<string, number>();
   for (const e of eventos) dias.set(e.fecha, (dias.get(e.fecha) ?? 0) + e.valor);
@@ -34,12 +35,14 @@ export function nivelesCalor(valores: number[]): (v: number) => 0 | 1 | 2 | 3 | 
   return (v) => (v <= 0 ? 0 : v <= c1 ? 1 : v <= c2 ? 2 : v <= c3 ? 3 : 4);
 }
 
+// Lo hecho en una semana: el total y cuanto aporto cada persona.
 export interface Semana {
   lunes: string;
   total: number;
   porQuien: Record<string, number>;
 }
 
+// Totales de las ultimas N semanas (hasta la de "hasta"), por persona.
 export function sumaPorSemana(eventos: Evento[], semanas: number, hasta: string): Semana[] {
   const lunesLista = semanasHasta(hasta, semanas).map((s) => s[0]);
   const porLunes = new Map<string, Semana>(lunesLista.map((l) => [l, { lunes: l, total: 0, porQuien: {} }]));

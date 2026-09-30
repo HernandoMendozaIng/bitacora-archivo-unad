@@ -161,7 +161,6 @@ h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .stats.cuatro { grid-template-columns: repeat(4, 1fr); }
 @media (max-width: 1000px) { .stats.seis { grid-template-columns: repeat(3, 1fr); } }
-.monitoreo { display: flex; flex-direction: column; gap: 20px; }
 .selector-chico {
   font-family: inherit; font-size: 14px; padding: 6px 8px; border-radius: 6px;
   border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
@@ -358,6 +357,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 }
 .alerta-duplicado p { margin: 0; }
 
+.field .entrada-pin { width: 140px; }
 .entrada-pin {
   font-family: inherit; font-size: 16px; width: 130px;
   background: var(--surface); color: var(--ink);
@@ -458,6 +458,8 @@ kbd {
   background: var(--progress-tint); border: 1px solid var(--progress);
 }
 .tabla-base tbody tr { cursor: pointer; }
+.tabla-base td.pag { white-space: nowrap; min-width: 0; font-size: 12.5px; }
+.tabla-base td, .tabla-base th { padding-top: 8px; padding-bottom: 8px; }
 .tabla-base tbody tr.revisado td { background: var(--progress-tint); }
 .tabla-base tbody tr.revisado:hover td { filter: brightness(0.97); }
 /* Lo que organizo un monitor lleva su color (tenue de fondo, fuerte al borde). */
@@ -663,8 +665,11 @@ dialog.modal::backdrop { background: rgba(10, 18, 30, 0.5); backdrop-filter: blu
 
 @media (max-width: 640px) {
   .wrap { padding-top: 20px; gap: 20px; }
-  .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; align-self: stretch; }
-  .tab { padding: 8px 6px; font-size: 13px; white-space: normal; }
+  /* En el celular las pestañas van en una sola fila que se desliza de
+     lado, en vez de apretarse hasta partir las palabras. */
+  .tabs { display: flex; align-self: stretch; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { padding: 8px 12px; font-size: 13px; white-space: nowrap; flex: 1 0 auto; }
   .usuario-chip { width: 100%; }
   .usuario-chip .btn-text:first-of-type { margin-left: auto; }
   .stats { grid-template-columns: 1fr 1fr; }

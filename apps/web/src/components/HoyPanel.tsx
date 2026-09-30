@@ -1,6 +1,8 @@
+// Pestaña "Jornada de hoy" del monitor.
+
 import { useState } from "react";
 import type { Caja, MonitorPublico, RegistroDiario, Usuario } from "@bitacora/core";
-import { diasEntreInclusive, formatoCorto, formatoLargo, hoyStr } from "@bitacora/core";
+import { diasEntreInclusive, formatoCorto, formatoLargo, hoyStr, mayuscula } from "@bitacora/core";
 import { CajaForm, type ValoresCaja } from "./CajaForm";
 import { EstadoPill } from "./EstadoPill";
 import {
@@ -19,6 +21,8 @@ interface Props {
   companeros: MonitorPublico[];
 }
 
+// Segun el momento del dia muestra: el registro ya hecho, la caja en curso
+// con sus botones, o el formulario para abrir una caja.
 export function HoyPanel({ usuario, cajaActiva, registroHoy, ultimaCaja, companeros }: Props) {
   const hoy = hoyStr();
   const [mostrarSiguiente, setMostrarSiguiente] = useState(false);
@@ -44,7 +48,7 @@ export function HoyPanel({ usuario, cajaActiva, registroHoy, ultimaCaja, compane
   const encabezado = (
     <div className="card-head">
       <h2>Jornada de hoy</h2>
-      <span className="fecha-hoy">{capitalizar(formatoLargo(hoy))}</span>
+      <span className="fecha-hoy">{mayuscula(formatoLargo(hoy))}</span>
     </div>
   );
   const avisoError = error && <div className="error-msg" style={{ marginTop: 16 }}>{error}</div>;
@@ -177,8 +181,4 @@ export function HoyPanel({ usuario, cajaActiva, registroHoy, ultimaCaja, compane
       />
     </section>
   );
-}
-
-function capitalizar(texto: string) {
-  return texto.charAt(0).toUpperCase() + texto.slice(1);
 }

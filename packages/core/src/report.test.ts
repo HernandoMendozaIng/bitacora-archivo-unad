@@ -1,3 +1,6 @@
+// Pruebas de los informes: periodos, parrafos y avance por vigencia.
+// Se corren con `npm test`.
+
 import { describe, expect, it } from "vitest";
 import type { Caja } from "./types";
 import {
