@@ -10,6 +10,9 @@ export interface Usuario {
   rol: string;
   creadoEn: string;
   idPublico?: string;
+  // Color con que se resalta en la base lo que organiza (lo elige en su
+  // perfil, de la paleta de la app).
+  color?: string | null;
 }
 
 export type EstadoCaja = "en_progreso" | "terminada";
@@ -112,6 +115,7 @@ export interface MonitorPublico {
   nombre: string;
   tipologia: string;
   firma: boolean;
+  color?: string | null;
   metas: Meta[];
   cajas: CajaPublica[];
 }
@@ -154,3 +158,16 @@ export const ACCESOS_ASIGNABLES: Acceso[] = ["monitor", "ryc", "director"];
 export function pinValido(pin: string): boolean {
   return /^\d{6}$/.test(pin);
 }
+
+// Colores que puede elegir cada monitor: la paleta de las graficas,
+// validada para que se distingan tambien con daltonismo.
+export const COLORES_MONITOR = [
+  { valor: "#1d4f91", nombre: "Azul" },
+  { valor: "#eb6834", nombre: "Naranja" },
+  { valor: "#1baf7a", nombre: "Verde agua" },
+  { valor: "#eda100", nombre: "Amarillo" },
+  { valor: "#e87ba4", nombre: "Rosado" },
+  { valor: "#008300", nombre: "Verde" },
+  { valor: "#4a3aa7", nombre: "Violeta" },
+  { valor: "#e34948", nombre: "Rojo" },
+];

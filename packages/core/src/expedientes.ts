@@ -5,7 +5,34 @@
 // ICFES" es decir que tiene los cuatro; lo que falte se salta y lo que
 // sigue sube de pagina; lo adicional va despues del ultimo de la secuencia.
 
-export const SECUENCIA = ["Documento de identidad", "Diploma", "Acta", "ICFES"] as const;
+export const SECUENCIA = ["Documento de identidad", "Diploma de bachiller", "Acta de bachiller", "ICFES"] as const;
+
+// El diploma y el acta son de bachiller salvo que se diga "pregrado"; si
+// el expediente trae hoja de vida, son de pregrado (es un estudiante que ya
+// tiene titulo profesional).
+export type Nivel = "bachiller" | "pregrado";
+const DIPLOMA = /^diploma( de)?( bachiller| pregrado)?$/i;
+const ACTA = /^acta( de)?( bachiller| pregrado)?$/i;
+
+export function nombreSecuencia(posicion: number, nivel: Nivel): string {
+  if (posicion === 1) return `Diploma de ${nivel}`;
+  if (posicion === 2) return `Acta de ${nivel}`;
+  return SECUENCIA[posicion];
+}
+
+export function nivelDe(documentos: DocumentoExpediente[]): Nivel {
+  return documentos.some((d) => /pregrado|hoja de vida/i.test(d.nombre)) ? "pregrado" : "bachiller";
+}
+
+// Pone el diploma y el acta con su nivel correcto (sirve para los
+// expedientes que se dictaron cuando decian solo "Diploma" y "Acta").
+export function aplicarNivel(documentos: DocumentoExpediente[]): DocumentoExpediente[] {
+  const nivel = nivelDe(documentos);
+  return documentos.map((d) => {
+    const p = posicionEnSecuencia(d.nombre);
+    return p === 1 || p === 2 ? { ...d, nombre: nombreSecuencia(p, nivel) } : d;
+  });
+}
 
 export interface DocumentoExpediente {
   nombre: string;
@@ -54,15 +81,20 @@ export function documentoPorPagina(documentos: DocumentoExpediente[]): { nombre:
 }
 
 // El lugar de un documento en la secuencia (0 a 3), o -1 si es adicional.
-// "Diploma pregrado" ocupa el lugar del diploma.
+// Diploma y acta ocupan su lugar sean de bachiller o de pregrado ("Acta de
+// matricula", en cambio, es un adicional).
 export function posicionEnSecuencia(nombre: string): number {
-  if (/^diploma\b/i.test(nombre)) return 1;
-  return SECUENCIA.findIndex((s) => s.toLowerCase() === nombre.toLowerCase());
+  const n = nombre.trim();
+  if (DIPLOMA.test(n)) return 1;
+  if (ACTA.test(n)) return 2;
+  if (/^icfes$/i.test(n)) return 3;
+  return /^documento de identidad$/i.test(n) ? 0 : -1;
 }
 
 export function faltantes(documentos: DocumentoExpediente[]): string[] {
   const tiene = new Set(documentos.map((d) => posicionEnSecuencia(d.nombre)));
-  return SECUENCIA.filter((_, i) => !tiene.has(i));
+  const nivel = nivelDe(documentos);
+  return SECUENCIA.map((_, i) => nombreSecuencia(i, nivel)).filter((_, i) => !tiene.has(i));
 }
 
 export function adicionales<T extends DocumentoExpediente>(documentos: T[]): T[] {
@@ -79,8 +111,8 @@ export function ordenarDocumentos(documentos: DocumentoExpediente[]): DocumentoE
 }
 
 // Los de la secuencia hasta el indicado (incluido), una pagina cada uno.
-export function hastaDocumento(posicion: number, diploma = "Diploma"): DocumentoExpediente[] {
-  return SECUENCIA.slice(0, posicion + 1).map((nombre) => ({ nombre: nombre === "Diploma" ? diploma : nombre, paginas: 1 }));
+export function hastaDocumento(posicion: number, nivel: Nivel = "bachiller"): DocumentoExpediente[] {
+  return SECUENCIA.slice(0, posicion + 1).map((_, i) => ({ nombre: nombreSecuencia(i, nivel), paginas: 1 }));
 }
 
 // Cada expediente es una carpeta de la caja: si no cuadran, aviso cuantas
@@ -353,14 +385,15 @@ export function interpretarDictado(dictado: string): Dictado {
   const restoBase = base.slice(finNombre);
   const { apellidos, nombres } = partirNombre(parteNombre);
 
-  // "Diploma pregrado" solo si lo digo explicitamente; si no, "Diploma".
-  const diploma = /\bdiploma (de )?pregrado\b/.test(texto) ? "Diploma pregrado" : "Diploma";
+  // De bachiller, salvo que se diga "pregrado" (o que traiga hoja de vida,
+  // que se revisa al final con aplicarNivel).
+  const nivel: Nivel = /\bpregrado\b/.test(texto) ? "pregrado" : "bachiller";
 
-  let documentos = hastaDocumento(SECUENCIA.length - 1, diploma);
+  let documentos = hastaDocumento(SECUENCIA.length - 1, nivel);
   const hasta = resto.match(/\bhasta (?:el |la |los |las )?([a-z0-9 ]+?)(?=,|\b(?:faltan?|sin|adicional(?:es)?|ademas|y)\b|$)/);
   if (hasta) {
     const posicion = posicionDe(hasta[1]);
-    if (posicion >= 0) documentos = hastaDocumento(posicion, diploma);
+    if (posicion >= 0) documentos = hastaDocumento(posicion, nivel);
   }
 
   // Faltantes: "falta el diploma", "sin acta", "faltan diploma y acta".
@@ -374,7 +407,7 @@ export function interpretarDictado(dictado: string): Dictado {
   // Paginas de los de la secuencia: "diploma dos paginas".
   documentos = documentos.map((d) => {
     const alias = ALIAS[posicionEnSecuencia(d.nombre)];
-    const m = resto.match(new RegExp(`${alias.patron.source}(?: de pregrado| pregrado)? ${PAGINAS.source}`));
+    const m = resto.match(new RegExp(`${alias.patron.source}(?: de pregrado| pregrado| de bachiller| bachiller)? ${PAGINAS.source}`));
     return m ? { ...d, paginas: aNumero(m[m.length - 1]) } : d;
   });
 
@@ -391,7 +424,7 @@ export function interpretarDictado(dictado: string): Dictado {
     }
   }
 
-  return { documento, apellidos, nombres, documentos: ordenarDocumentos(documentos) };
+  return { documento, apellidos, nombres, documentos: aplicarNivel(ordenarDocumentos(documentos)) };
 }
 
 // "apellidos Mendoza Torres nombres Hernando" o "Mendoza Torres, Hernando".

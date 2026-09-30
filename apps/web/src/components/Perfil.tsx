@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Usuario } from "@bitacora/core";
-import { pinValido } from "@bitacora/core";
+import { COLORES_MONITOR, pinValido } from "@bitacora/core";
 import { IngresoError, cambiarMiPin } from "../lib/cuentas";
 import { useModo } from "../lib/modo";
 import { actualizarPerfil, borrarFirma, guardarFirma, mensajeError } from "../lib/repo";
@@ -21,6 +21,7 @@ export function Perfil({ usuario, firma, onCerrar, onGuardado }: Props) {
   const archivoRef = useRef<HTMLInputElement>(null);
   const [nombre, setNombre] = useState(usuario.nombre);
   const [tipologia, setTipologia] = useState(usuario.rol);
+  const [color, setColor] = useState<string | null>(usuario.color ?? null);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
   const [cargandoFirma, setCargandoFirma] = useState(false);
@@ -53,7 +54,7 @@ export function Perfil({ usuario, firma, onCerrar, onGuardado }: Props) {
 
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
-    const cambios = { nombre: nombre.trim(), rol: tipologia.trim() };
+    const cambios = { nombre: nombre.trim(), rol: tipologia.trim(), ...(firma !== undefined ? { color } : {}) };
     if (!cambios.nombre) return setError("Escribe tu nombre.");
     if (!cambios.rol) return setError("Escribe tu tipología de monitor.");
     setGuardando(true);
@@ -140,6 +141,26 @@ export function Perfil({ usuario, firma, onCerrar, onGuardado }: Props) {
             <label htmlFor="perfil-tipologia">Tipología de monitor</label>
             <input id="perfil-tipologia" value={tipologia} onChange={(e) => setTipologia(e.target.value)} maxLength={120} />
           </div>
+          {firma !== undefined && (
+            <div className="field">
+              <span className="etiqueta-campo">Tu color</span>
+              <div className="colores-monitor" role="radiogroup" aria-label="Tu color">
+                {COLORES_MONITOR.map((c) => (
+                  <button
+                    key={c.valor}
+                    type="button"
+                    role="radio"
+                    aria-checked={color === c.valor}
+                    aria-label={c.nombre}
+                    title={c.nombre}
+                    style={{ background: c.valor }}
+                    onClick={() => setColor(c.valor)}
+                  />
+                ))}
+              </div>
+              <span className="hint">Los expedientes que organices se resaltan con este color en la base, el tablero y el Excel.</span>
+            </div>
+          )}
 
           {firma !== undefined && (
             <div className="field">

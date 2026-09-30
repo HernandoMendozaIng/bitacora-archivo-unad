@@ -193,9 +193,9 @@ function Tablero({ usuario, cajas, metas, datosListos, registroHoy, onUsuario, o
         />
       )}
       {vista === "informe" && <Informe usuario={usuario} cajas={cajas} metas={metas} equipo={equipo} />}
-      {vista === "expedientes" && conExpedientes && <Expedientes cedula={usuario.cedula} nombre={usuario.nombre} cajas={cajas} />}
+      {vista === "expedientes" && conExpedientes && <Expedientes cedula={usuario.cedula} nombre={usuario.nombre} idPublico={usuario.idPublico} cajas={cajas} />}
       {vista === "base" && (
-        <BaseExpedientes autor={{ cedula: usuario.cedula, nombre: usuario.nombre }} asignacion={asignacion} />
+        <BaseExpedientes autor={{ cedula: usuario.cedula, nombre: usuario.nombre, idPublico: usuario.idPublico }} asignacion={asignacion} />
       )}
       {editandoPerfil && (
         <Perfil

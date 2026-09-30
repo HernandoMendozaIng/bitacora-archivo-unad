@@ -10,6 +10,7 @@ import {
   puedeEditarExpediente,
 } from "@bitacora/core";
 import { confirmarCajas, escucharBase, escucharCatalogo, escucharVigencias, type Autor, type Vigencia } from "../lib/base";
+import { escucharEquipo } from "../lib/repo";
 import { DetalleExpediente } from "./DetalleExpediente";
 import { ImportarBase } from "./ImportarBase";
 
@@ -30,11 +31,16 @@ const OPCIONALES = CAMPOS_REGISTRO.filter((c) => !["documento", "nombre", "apell
 type Revision = "todos" | "pendientes" | "revisados" | "alerta";
 const POR_PAGINA = 100;
 
+// Cada fila sabe de que vigencia es: con "Todas" se ven juntas.
+type Fila = ExpedienteBase & { vigencia: number };
+const etiquetaCaja = (c: string) => (c === SIN_CAJA ? "Sin caja" : `Caja ${c}`);
+
 export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puedeExportar = false }: Props) {
   const [vigencias, setVigencias] = useState<Vigencia[] | null>(null);
-  const [vigencia, setVigencia] = useState<number | null>(null);
-  const [expedientes, setExpedientes] = useState<ExpedienteBase[] | null>(null);
+  const [vigencia, setVigencia] = useState<number | "todas">("todas");
+  const [porVigencia, setPorVigencia] = useState<Record<number, ExpedienteBase[]>>({});
   const [catalogo, setCatalogo] = useState<string[]>([]);
+  const [colores, setColores] = useState<Map<string, string>>(new Map());
   const [caja, setCaja] = useState("");
   const [cajaActual, setCajaActual] = useState("");
   const [soloMios, setSoloMios] = useState(false);
@@ -46,48 +52,62 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
   const [busqueda, setBusqueda] = useState("");
   const [columnas, setColumnas] = useState<Set<keyof FilaRegistro>>(new Set());
   const [pagina, setPagina] = useState(0);
-  const [abierto, setAbierto] = useState<ExpedienteBase | null>(null);
+  const [abierto, setAbierto] = useState<Fila | null>(null);
   const [importando, setImportando] = useState(false);
 
   useEffect(() => escucharVigencias(setVigencias), []);
   useEffect(() => escucharCatalogo(setCatalogo), []);
-  const actual = vigencia ?? vigencias?.[0]?.vigencia ?? null;
+  // Color de cada monitor, para resaltar lo que organizo.
+  useEffect(() => escucharEquipo((m) => setColores(new Map(m.filter((x) => x.color).map((x) => [x.id, x.color!])))), []);
+
+  const elegidas = useMemo(
+    () => (vigencias ?? []).map((v) => v.vigencia).filter((v) => vigencia === "todas" || v === vigencia),
+    [vigencias, vigencia],
+  );
+  const claveElegidas = elegidas.join(",");
   useEffect(() => {
-    if (actual === null) return;
-    setExpedientes(null);
-    return escucharBase(actual, setExpedientes);
-  }, [actual]);
-  useEffect(() => setPagina(0), [actual, caja, cajaActual, estado, revision, busqueda, soloMios]);
-  const editable = (e: ExpedienteBase) => esRyc || (actual !== null && puedeEditarExpediente(asignacion, actual, e));
+    const paradas = elegidas.map((v) => escucharBase(v, (lista) => setPorVigencia((prev) => ({ ...prev, [v]: lista }))));
+    return () => paradas.forEach((p) => p());
+  }, [claveElegidas]);
 
-
-  const cajasOrigen = useMemo(
-    () => [...new Set((expedientes ?? []).map((e) => e.cajaOrigen))].sort((a, b) => (a === SIN_CAJA ? 1 : b === SIN_CAJA ? -1 : Number(a) - Number(b))),
-    [expedientes],
+  const cargado = elegidas.every((v) => porVigencia[v]);
+  const expedientes: Fila[] | null = useMemo(
+    () => (cargado ? elegidas.flatMap((v) => porVigencia[v].map((e) => ({ ...e, vigencia: v }))) : null),
+    [porVigencia, claveElegidas, cargado],
   );
+  const variasVigencias = elegidas.length > 1;
 
-  const cajasActuales = useMemo(
-    () => [...new Set((expedientes ?? []).map((e) => e.caja ?? ""))].filter(Boolean).sort((a, b) => Number(a) - Number(b) || a.localeCompare(b)),
-    [expedientes],
-  );
+  useEffect(() => setPagina(0), [vigencia, caja, cajaActual, estado, revision, busqueda, soloMios]);
+  const editable = (e: Fila) => esRyc || puedeEditarExpediente(asignacion, e.vigencia, e);
+
+  // Opciones de caja: "vigencia|caja", para que con "Todas" no se mezcle la
+  // caja 12 de 2021 con la 12 de 2022.
+  const opciones = (valor: (e: Fila) => string | null) =>
+    [...new Map((expedientes ?? []).filter((e) => valor(e)).map((e) => [`${e.vigencia}|${valor(e)}`, { v: e.vigencia, c: valor(e)! }])).entries()]
+      .sort(([, a], [, b]) => b.v - a.v || (a.c === SIN_CAJA ? 1 : b.c === SIN_CAJA ? -1 : Number(a.c) - Number(b.c) || a.c.localeCompare(b.c)))
+      .map(([k, { v, c }]) => ({ valor: k, texto: `${variasVigencias ? `${v} · ` : ""}${etiquetaCaja(c)}` }));
+  const cajasOrigen = useMemo(() => opciones((e) => e.cajaOrigen), [expedientes]);
+  const cajasActuales = useMemo(() => opciones((e) => e.caja), [expedientes]);
 
   const filtrados = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
     return (expedientes ?? [])
-      .filter((e) => !caja || e.cajaOrigen === caja)
-      .filter((e) => !cajaActual || e.caja === cajaActual)
+      .filter((e) => !caja || `${e.vigencia}|${e.cajaOrigen}` === caja)
+      .filter((e) => !cajaActual || `${e.vigencia}|${e.caja}` === cajaActual)
       .filter((e) => !soloMios || editable(e))
       .filter((e) => !estado || e.estado === estado)
       .filter((e) =>
         revision === "todos" ? true : revision === "revisados" ? e.revisado : revision === "pendientes" ? !e.revisado : alertas(e).length > 0,
       )
       .filter((e) => !q || `${e.documento} ${e.nombre} ${e.apellido1} ${e.apellido2}`.toLowerCase().includes(q))
-      .sort((a, b) => compararDocumento(a.documento, b.documento));
-  }, [expedientes, caja, cajaActual, estado, revision, busqueda, soloMios, asignacion, esRyc, actual]);
+      .sort((a, b) => compararDocumento(a.documento, b.documento) || b.vigencia - a.vigencia);
+  }, [expedientes, caja, cajaActual, estado, revision, busqueda, soloMios, asignacion, esRyc]);
 
   // El expediente abierto se refresca con lo que llega de la base (por si
   // otra persona lo cambia mientras esta abierto).
-  const abiertoActual = abierto ? (expedientes ?? []).find((e) => e.documento === abierto.documento) ?? abierto : null;
+  const abiertoActual = abierto
+    ? (expedientes ?? []).find((e) => e.vigencia === abierto.vigencia && e.documento === abierto.documento) ?? abierto
+    : null;
 
   const total = expedientes?.length ?? 0;
   const revisados = (expedientes ?? []).filter((e) => e.revisado).length;
@@ -98,15 +118,21 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
   const paginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
   const extras = OPCIONALES.filter((c) => columnas.has(c.campo));
 
+  const porGrupoVigencia = (lista: Fila[]) => {
+    const m = new Map<number, Fila[]>();
+    for (const e of lista) m.set(e.vigencia, [...(m.get(e.vigencia) ?? []), e]);
+    return [...m.entries()];
+  };
+
   // RyC confirma de una vez las cajas pendientes de lo que esta filtrado
   // (por ejemplo, Caja actual = 12 para toda la caja que armo un monitor).
   const porConfirmar = filtrados.filter((e) => e.caja && alertas(e).includes("caja-por-confirmar"));
   async function confirmarFiltrados() {
-    if (actual === null || !porConfirmar.length) return;
+    if (!porConfirmar.length) return;
     setConfirmando(true);
     setAviso("");
     try {
-      await confirmarCajas(actual, porConfirmar, autor);
+      for (const [v, grupo] of porGrupoVigencia(porConfirmar)) await confirmarCajas(v, grupo, autor);
       setAviso(`Se confirmó la caja de ${porConfirmar.length} expedientes.`);
     } catch {
       setAviso("No se pudo confirmar. Revisa tu conexión.");
@@ -115,17 +141,19 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
     }
   }
 
+  // El RegistroDoc es por vigencia: con "Todas" sale un archivo por año.
   async function exportar() {
-    if (actual === null) return;
     setExportando(true);
     try {
       const { exportarRegistroDoc } = await import("../lib/exportarRegistroDoc");
       const partes = [
         estado && (estado === "ACTIVO" ? "activos" : "inactivos"),
-        caja && (caja === SIN_CAJA ? "sin-caja-origen" : `origen-${caja}`),
-        cajaActual && `caja-${cajaActual}`,
+        caja && `origen-${caja.split("|")[1]}`,
+        cajaActual && `caja-${cajaActual.split("|")[1]}`,
       ].filter(Boolean);
-      await exportarRegistroDoc(actual, filtrados, `registrodoc-${actual}${partes.length ? `-${partes.join("-")}` : ""}`);
+      for (const [v, grupo] of porGrupoVigencia(filtrados)) {
+        await exportarRegistroDoc(v, grupo, `registrodoc-${v}${partes.length ? `-${partes.join("-")}` : ""}`, colores);
+      }
     } catch {
       setAviso("No se pudo generar el Excel.");
     } finally {
@@ -158,7 +186,8 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
             <div className="filtros-base">
               <div className="field">
                 <label htmlFor="b-vig">Vigencia</label>
-                <select id="b-vig" value={actual ?? ""} onChange={(e) => setVigencia(Number(e.target.value))}>
+                <select id="b-vig" value={vigencia} onChange={(e) => { setVigencia(e.target.value === "todas" ? "todas" : Number(e.target.value)); setCaja(""); setCajaActual(""); }}>
+                  <option value="todas">Todas</option>
                   {vigencias.map((v) => <option key={v.vigencia} value={v.vigencia}>{v.vigencia}</option>)}
                 </select>
               </div>
@@ -166,14 +195,14 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
                 <label htmlFor="b-caja">Caja de origen</label>
                 <select id="b-caja" value={caja} onChange={(e) => setCaja(e.target.value)}>
                   <option value="">Todas</option>
-                  {cajasOrigen.map((c) => <option key={c} value={c}>{c === SIN_CAJA ? "Sin caja" : `Caja ${c}`}</option>)}
+                  {cajasOrigen.map((o) => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
                 </select>
               </div>
               <div className="field">
                 <label htmlFor="b-actual">Caja actual</label>
                 <select id="b-actual" value={cajaActual} onChange={(e) => setCajaActual(e.target.value)}>
                   <option value="">Todas</option>
-                  {cajasActuales.map((c) => <option key={c} value={c}>Caja {c}</option>)}
+                  {cajasActuales.map((o) => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
                 </select>
               </div>
               <div className="field">
@@ -264,6 +293,8 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
                 <thead>
                   <tr>
                     <th>Documento</th>
+                    {variasVigencias && <th>Vigencia</th>}
+                    <th>Caja</th>
                     <th>Apellidos</th>
                     <th>Nombres</th>
                     <th>Alertas</th>
@@ -273,8 +304,18 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
                 </thead>
                 <tbody>
                   {visibles.map((e, n) => (
-                    <tr key={e.documento} className={e.revisado ? "revisado" : ""} onClick={() => setAbierto(e)}>
+                    <tr
+                      key={`${e.vigencia}-${e.documento}`}
+                      className={e.revisado ? "revisado" : ""}
+                      style={colorFila(e, colores)}
+                      onClick={() => setAbierto(e)}
+                    >
                       <td className="num"><button className="btn-text btn-sm enlace-fila">{e.documento}</button></td>
+                      {variasVigencias && <td className="num">{e.vigencia}</td>}
+                      <td className="num">
+                        {e.caja ?? "—"}
+                        {e.cajaOrigen !== SIN_CAJA && e.caja !== e.cajaOrigen && <div className="hint">origen {e.cajaOrigen}</div>}
+                      </td>
                       <td>{`${e.apellido1} ${e.apellido2}`.trim()}</td>
                       <td>{e.nombre}</td>
                       <td>{alertas(e).map((a) => <span key={a} className="pill sobran">{TEXTO_ALERTA[a]}</span>)}</td>
@@ -292,14 +333,14 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
         </section>
       )}
 
-      {abiertoActual && actual !== null && (
+      {abiertoActual && (
         <DetalleExpediente
-          vigencia={actual}
+          vigencia={abiertoActual.vigencia}
           expediente={abiertoActual}
           catalogo={catalogo}
           puedeEditar={editable(abiertoActual)}
           esRyc={esRyc}
-          existe={(documento) => (expedientes ?? []).some((e) => e.documento === documento)}
+          existe={(documento) => (expedientes ?? []).some((e) => e.vigencia === abiertoActual.vigencia && e.documento === documento)}
           autor={autor}
           onCerrar={() => setAbierto(null)}
         />
@@ -307,4 +348,13 @@ export function BaseExpedientes({ autor, esRyc = false, asignacion = null, puede
       {importando && <ImportarBase autor={autor} onCerrar={() => setImportando(false)} />}
     </div>
   );
+}
+
+// Lo que organizo un monitor se resalta con su color; lo revisado sin
+// monitor conocido (por ejemplo, lo que ya venia con color en el Excel)
+// queda con el amarillo de siempre (clase "revisado").
+function colorFila(e: ExpedienteBase, colores: Map<string, string>): React.CSSProperties | undefined {
+  const color = e.organizadoPor ? colores.get(e.organizadoPor) : undefined;
+  if (!e.revisado || !color) return undefined;
+  return { ["--color-fila" as string]: color } as React.CSSProperties;
 }

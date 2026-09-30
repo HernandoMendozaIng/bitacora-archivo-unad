@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { Caja, DocumentoExpediente, Expediente } from "@bitacora/core";
 import {
   SECUENCIA,
+  aplicarNivel,
+  nivelDe,
   cuadreCarpetas,
   textoCuadre,
   documentoPorPagina,
@@ -25,6 +27,7 @@ import { leerBase } from "../lib/base";
 interface Props {
   cedula: string;
   nombre: string;
+  idPublico?: string;
   cajas: Caja[];
 }
 
@@ -50,12 +53,26 @@ function grupoDe(c: Caja) {
 // Primero mis cajas con cuantos expedientes lleva cada una; al abrir una
 // dicto sus expedientes y veo su tabla por paginas. Todo queda en la app:
 // de aqui los paso despues a la base de datos oficial.
-export function Expedientes({ cedula, nombre, cajas }: Props) {
+export function Expedientes({ cedula, nombre, idPublico, cajas }: Props) {
   const ordenadas = ordenarRecientes(cajas);
   const [abierta, setAbierta] = useState<string | null>(null);
   const [todos, setTodos] = useState<Expediente[]>([]);
 
   useEffect(() => escucharExpedientes(cedula, setTodos), [cedula]);
+
+  // Los expedientes que se dictaron cuando se decia solo "Diploma" y
+  // "Acta" se actualizan una vez al nivel correcto (bachiller, o pregrado
+  // si traen hoja de vida).
+  const actualizados = useRef(new Set<string>());
+  useEffect(() => {
+    for (const e of todos) {
+      if (!e.id || actualizados.current.has(e.id)) continue;
+      const documentos = aplicarNivel(e.documentos);
+      if (JSON.stringify(documentos) === JSON.stringify(e.documentos)) continue;
+      actualizados.current.add(e.id);
+      guardarExpediente(cedula, { ...e, documentos }).catch(() => actualizados.current.delete(e.id!));
+    }
+  }, [todos, cedula]);
 
   const caja = ordenadas.find((c) => c.id === abierta);
   if (caja) {
@@ -63,6 +80,7 @@ export function Expedientes({ cedula, nombre, cajas }: Props) {
       <CajaExpedientes
         cedula={cedula}
         nombre={nombre}
+        idPublico={idPublico}
         caja={caja}
         expedientes={ordenarPorDocumento(todos.filter((e) => e.cajaId === caja.id))}
         onVolver={() => setAbierta(null)}
@@ -173,6 +191,7 @@ function ExportarMios({ nombre, cajas }: { nombre: string; cajas: Caja[] }) {
 interface PropsCaja {
   cedula: string;
   nombre: string;
+  idPublico?: string;
   caja: Caja;
   expedientes: Expediente[];
   onVolver: () => void;
@@ -181,7 +200,7 @@ interface PropsCaja {
 // Mientras reviso la caja voy dictando cada expediente: documento,
 // apellidos, nombres y hasta que documento tiene. La app lo reparte en los
 // campos, yo corrijo lo que haya entendido mal y guardo.
-function CajaExpedientes({ cedula, nombre, caja, expedientes, onVolver }: PropsCaja) {
+function CajaExpedientes({ cedula, nombre, idPublico, caja, expedientes, onVolver }: PropsCaja) {
   const [borrador, setBorrador] = useState<Borrador>(VACIO);
   const [dictado, setDictado] = useState("");
   const [nuevoAdicional, setNuevoAdicional] = useState("");
@@ -366,8 +385,10 @@ function CajaExpedientes({ cedula, nombre, caja, expedientes, onVolver }: PropsC
                   className="btn-secondary btn-sm"
                   onClick={(e) => {
                     soltarFocoSiEsClic(e);
-                    const diploma = borrador.documentos.find((d) => /^diploma/i.test(d.nombre))?.nombre ?? "Diploma";
-                    cambiarDocumentos([...hastaDocumento(i, diploma), ...borrador.documentos.filter((d) => posicionEnSecuencia(d.nombre) < 0)]);
+                    cambiarDocumentos([
+                      ...hastaDocumento(i, nivelDe(borrador.documentos)),
+                      ...borrador.documentos.filter((d) => posicionEnSecuencia(d.nombre) < 0),
+                    ]);
                   }}
                 >
                   {corto}
@@ -376,7 +397,9 @@ function CajaExpedientes({ cedula, nombre, caja, expedientes, onVolver }: PropsC
             </div>
             <ol className="lista-documentos">
               {paginas.map((d, i) => (
-                <li key={`${d.nombre}-${i}`}>
+                // La llave es la posicion, no el nombre: con el nombre, cada
+                // tecla creaba una fila nueva y se perdia el cursor.
+                <li key={i}>
                   <span className="pagina num">Pág. {textoPaginas(d)}</span>
                   <input
                     aria-label="Documento"
@@ -463,7 +486,7 @@ function CajaExpedientes({ cedula, nombre, caja, expedientes, onVolver }: PropsC
         </div>
         {expedientes.length > 0 && (
           <div style={{ padding: "0 20px 14px" }}>
-            <EnlaceBase caja={caja} dictados={expedientes} autor={{ cedula, nombre }} />
+            <EnlaceBase caja={caja} dictados={expedientes} autor={{ cedula, nombre, idPublico }} />
           </div>
         )}
         {(cuadre.faltan > 0 || cuadre.sobran > 0) && (

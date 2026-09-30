@@ -135,7 +135,7 @@ export async function asignarIdPublico(cedula: string, idPublico: string) {
   await updateDoc(doc(db, "usuarios", cedula), { idPublico });
 }
 
-export async function actualizarPerfil(cedula: string, cambios: { nombre: string; rol: string }) {
+export async function actualizarPerfil(cedula: string, cambios: { nombre: string; rol: string; color?: string | null }) {
   await updateDoc(doc(db, "usuarios", cedula), cambios);
 }
 

@@ -20,7 +20,18 @@ import { escucharBase, escucharVigencias, type Vigencia } from "../lib/base";
 import { escucharAsignaciones, escucharPlaneacion, type Planeacion } from "../lib/asignaciones";
 
 type Metrica = "carpetas" | "expedientes";
-const NOMBRE_METRICA: Record<Metrica, string> = { carpetas: "Carpetas culminadas", expedientes: "Expedientes gestionados" };
+// Carpeta y expediente son lo mismo. Las dos metricas cuentan expedientes,
+// desde dos fuentes: la bitacora (al cerrar una caja cuentan todos sus
+// expedientes ese dia) y la base (cada expediente que se reviso o corrigio
+// ese dia).
+const NOMBRE_METRICA: Record<Metrica, string> = {
+  carpetas: "Expedientes en cajas cerradas",
+  expedientes: "Expedientes actualizados en la base",
+};
+const AYUDA_METRICA: Record<Metrica, string> = {
+  carpetas: "Según la bitácora: cuando un monitor cierra una caja, todos sus expedientes cuentan ese día.",
+  expedientes: "Según la base: cada expediente que se revisó, organizó o corrigió ese día.",
+};
 const SEMANAS_MAPA = 52;
 const SEMANAS_BARRAS = 12;
 const DIAS = ["L", "", "M", "", "V", "", "D"];
@@ -61,7 +72,10 @@ export function Inicio() {
   const enVig = (anio: number | null) => vigencia === "todas" || anio === vigencia;
 
   const nombres = useMemo(() => [...(monitores ?? [])].map((m) => m.nombre).sort((a, b) => a.localeCompare(b)), [monitores]);
-  const colorDe = (nombre: string) => `var(--serie-${(Math.max(0, nombres.indexOf(nombre)) % SERIES) + 1})`;
+  // El color que cada monitor eligio en su perfil; si no ha elegido, uno
+  // de la paleta segun su orden.
+  const colorDe = (nombre: string) =>
+    monitores?.find((m) => m.nombre === nombre)?.color ?? `var(--serie-${(Math.max(0, nombres.indexOf(nombre)) % SERIES) + 1})`;
 
   const base = useMemo(
     () => Object.entries(bases).flatMap(([v, lista]) => (enVig(Number(v)) ? lista.map((e) => ({ ...e, vigencia: Number(v) })) : [])),
@@ -136,13 +150,16 @@ export function Inicio() {
         <Cifra titulo="Pendientes por revisar" valor={base.length - revisados} sub="sin color en la base" />
         <Cifra titulo="Con alerta" valor={conAlerta} sub="caja, clasificación o documento" alerta={conAlerta > 0} />
         <Cifra titulo="Cajas culminadas" valor={culminadas.length} sub={planeadas ? `de ${planeadas} planeadas (${pct(culminadas.length, planeadas)} %)` : "sin planeación"} />
-        <Cifra titulo="Carpetas culminadas" valor={culminadas.reduce((s, c) => s + c.carpetas, 0)} sub={`${cajasBitacora.length - culminadas.length} ${cajasBitacora.length - culminadas.length === 1 ? "caja" : "cajas"} en curso`} />
+        <Cifra titulo="Expedientes en cajas cerradas" valor={culminadas.reduce((s, c) => s + c.carpetas, 0)} sub={`${cajasBitacora.length - culminadas.length} ${cajasBitacora.length - culminadas.length === 1 ? "caja" : "cajas"} en curso`} />
         <Cifra titulo="Activos esta semana" valor={`${activosSemana.size} de ${monitores.length}`} sub={`desde el ${formatoCorto(lunes)}`} />
       </div>
 
       <section className="card">
         <div className="card-head">
-          <h2>Actividad · {NOMBRE_METRICA[metrica].toLowerCase()}</h2>
+          <div>
+            <h2>Actividad · {NOMBRE_METRICA[metrica].toLowerCase()}</h2>
+            <span className="hint">{AYUDA_METRICA[metrica]}</span>
+          </div>
           <div className="field">
             <label htmlFor="in-quien" className="sr-only">Monitor</label>
             <select id="in-quien" className="selector-chico" value={quien} onChange={(e) => setQuien(e.target.value)}>
@@ -227,9 +244,9 @@ export function Inicio() {
                 <MapaActividad eventos={suyos} semanas={12} hoy={hoy} unidad={metrica} onTip={setTip} mini />
                 <dl className="ficha-datos num">
                   <div><dt>Cajas</dt><dd>{term.length}</dd></div>
-                  <div><dt>Carpetas</dt><dd>{term.reduce((s, c) => s + c.carpetas, 0)}</dd></div>
+                  <div><dt>Expedientes</dt><dd>{term.reduce((s, c) => s + c.carpetas, 0)}</dd></div>
                   <div><dt>Esta semana</dt><dd>{term.filter((c) => c.fechaFin! >= lunes).length} cajas</dd></div>
-                  <div><dt>Gestionados</dt><dd>{gestionados}</dd></div>
+                  <div><dt>En la base</dt><dd>{gestionados}</dd></div>
                   <div><dt>Racha</dt><dd>{rachaDias(sumarPorDia([...eventos.carpetas, ...eventos.expedientes].filter((e) => e.quien === m.nombre)), hoy)} días</dd></div>
                   <div><dt>Última actividad</dt><dd>{todos.length ? formatoCorto(todos[todos.length - 1]) : "—"}</dd></div>
                 </dl>
@@ -289,7 +306,7 @@ function Progreso({ etiqueta, valor, total, sinTotal = "" }: { etiqueta: string;
   );
 }
 
-const UNIDAD: Record<Metrica, [string, string]> = { carpetas: ["carpeta", "carpetas"], expedientes: ["expediente", "expedientes"] };
+const UNIDAD: Record<Metrica, [string, string]> = { carpetas: ["expediente", "expedientes"], expedientes: ["expediente", "expedientes"] };
 const cantidad = (n: number, u: Metrica) => `${n} ${n === 1 ? UNIDAD[u][0] : UNIDAD[u][1]}`;
 
 // El mapa tipo GitHub: una columna por semana, una fila por dia (lunes

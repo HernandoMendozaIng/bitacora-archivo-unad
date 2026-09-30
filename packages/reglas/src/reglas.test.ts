@@ -174,6 +174,12 @@ describe("monitor", () => {
     await assertSucceeds(updateDoc(doc(db, "usuarios/201"), { nombre: "Nuevo nombre" }));
   });
 
+  it("elige su color, pero solo un color valido", async () => {
+    const db = como("m1");
+    await assertSucceeds(updateDoc(doc(db, "usuarios/201"), { color: "#1baf7a" }));
+    await assertFails(updateDoc(doc(db, "usuarios/201"), { color: "url(javascript:1)" }));
+  });
+
   it("ve lo de los demas pero no puede modificarlo", async () => {
     const db = como("m1");
     await assertSucceeds(getDoc(doc(db, "usuarios/202/cajas/1_2021_INACTIVA")));

@@ -53,6 +53,8 @@ export interface ExpedienteBase extends FilaRegistro {
   // Si el numero de documento estaba mal en la base y se corrigio.
   documentoAnterior?: string | null;
   motivoCorreccion?: string | null;
+  // Id publico del monitor que lo organizo (para resaltarlo con su color).
+  organizadoPor?: string | null;
 }
 
 export const SIN_CAJA = "sin-caja";
@@ -354,6 +356,7 @@ export const CAMPOS_CONTROL = [
   "documentoAnterior",
   "motivoCorreccion",
   "unido",
+  "organizadoPor",
 ] as const;
 
 export type Control = Partial<Record<(typeof CAMPOS_CONTROL)[number], string | boolean | null>>;
@@ -379,5 +382,6 @@ export function conControl(e: ExpedienteBase, c: Control | undefined): Expedient
     documentoAnterior: texto(c.documentoAnterior),
     motivoCorreccion: texto(c.motivoCorreccion),
     unido: si(c.unido) || e.unido,
+    organizadoPor: texto(c.organizadoPor),
   };
 }

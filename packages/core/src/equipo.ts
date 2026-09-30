@@ -10,6 +10,7 @@ export function aMonitorPublico(usuario: Usuario & { idPublico: string }, firma:
     nombre: usuario.nombre,
     tipologia: usuario.rol,
     firma,
+    color: usuario.color ?? null,
     metas: metas.filter((m) => m.clasificacion !== null),
     cajas: cajas.map(
       (c): CajaPublica => ({

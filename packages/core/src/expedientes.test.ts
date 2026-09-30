@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cuadreCarpetas, textoCuadre, documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
+import { aplicarNivel, cuadreCarpetas, textoCuadre, documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
 
 const nombres = (d: { documentos: { nombre: string }[] }) => d.documentos.map((x) => x.nombre);
 const paginas = (d: { documentos: { nombre: string; paginas: number }[] }) =>
@@ -9,18 +9,18 @@ describe("paginar", () => {
   it("si falta el diploma, el acta pasa a la pagina 2", () => {
     const docs = [
       { nombre: "Documento de identidad", paginas: 1 },
-      { nombre: "Acta", paginas: 1 },
+      { nombre: "Acta de bachiller", paginas: 1 },
       { nombre: "ICFES", paginas: 1 },
     ];
     expect(paginar(docs).map((d) => d.desde)).toEqual([1, 2, 3]);
-    expect(faltantes(docs)).toEqual(["Diploma"]);
+    expect(faltantes(docs)).toEqual(["Diploma de bachiller"]);
   });
 
   it("un documento de varias paginas corre a los siguientes", () => {
     const docs = [
       { nombre: "Documento de identidad", paginas: 1 },
-      { nombre: "Diploma", paginas: 2 },
-      { nombre: "Acta", paginas: 1 },
+      { nombre: "Diploma de bachiller", paginas: 2 },
+      { nombre: "Acta de bachiller", paginas: 1 },
     ];
     expect(paginar(docs).map((d) => [d.desde, d.hasta])).toEqual([[1, 1], [2, 3], [4, 4]]);
   });
@@ -32,7 +32,7 @@ describe("interpretarDictado", () => {
     expect(d.documento).toBe("1096372845");
     expect(d.apellidos).toBe("Mendoza Torres");
     expect(d.nombres).toBe("Hernando José");
-    expect(paginas(d)).toEqual(["Documento de identidad:1-1", "Diploma:2-2", "Acta:3-3", "ICFES:4-4"]);
+    expect(paginas(d)).toEqual(["Documento de identidad:1-1", "Diploma de bachiller:2-2", "Acta de bachiller:3-3", "ICFES:4-4"]);
   });
 
   it("junta el numero aunque el dictado lo parta", () => {
@@ -40,7 +40,7 @@ describe("interpretarDictado", () => {
   });
 
   it("'hasta el acta' deja por fuera el ICFES", () => {
-    expect(nombres(interpretarDictado("654321 Quintero Pedro hasta el acta"))).toEqual(["Documento de identidad", "Diploma", "Acta"]);
+    expect(nombres(interpretarDictado("654321 Quintero Pedro hasta el acta"))).toEqual(["Documento de identidad", "Diploma de bachiller", "Acta de bachiller"]);
   });
 
   it("reconoce como ICFES lo que el reconocimiento de voz escribe como IFE", () => {
@@ -49,7 +49,7 @@ describe("interpretarDictado", () => {
 
   it("quita el faltante y sube de pagina lo que sigue", () => {
     const d = interpretarDictado("654321 Quintero Pedro hasta el ICFES falta el diploma");
-    expect(paginas(d)).toEqual(["Documento de identidad:1-1", "Acta:2-2", "ICFES:3-3"]);
+    expect(paginas(d)).toEqual(["Documento de identidad:1-1", "Acta de bachiller:2-2", "ICFES:3-3"]);
   });
 
   it("acepta varios faltantes", () => {
@@ -65,8 +65,8 @@ describe("interpretarDictado", () => {
     );
     expect(paginas(d)).toEqual([
       "Documento de identidad:1-1",
-      "Diploma:2-2",
-      "Acta:3-3",
+      "Diploma de bachiller:2-2",
+      "Acta de bachiller:3-3",
       "ICFES:4-4",
       "Certificado de notas:5-6",
       "Carta de solicitud:7-7",
@@ -74,11 +74,11 @@ describe("interpretarDictado", () => {
   });
 
   it("dice 'Diploma pregrado' solo si se dicta explicitamente", () => {
-    expect(nombres(interpretarDictado("654321 Quintero Pedro hasta el ICFES"))[1]).toBe("Diploma");
+    expect(nombres(interpretarDictado("654321 Quintero Pedro hasta el ICFES"))[1]).toBe("Diploma de bachiller");
     expect(nombres(interpretarDictado("654321 Quintero Pedro hasta el ICFES diploma de pregrado dos hojas"))[1]).toBe(
-      "Diploma pregrado",
+      "Diploma de pregrado",
     );
-    expect(paginas(interpretarDictado("654321 Quintero Pedro hasta el ICFES diploma de pregrado dos hojas"))[2]).toBe("Acta:4-4");
+    expect(paginas(interpretarDictado("654321 Quintero Pedro hasta el ICFES diploma de pregrado dos hojas"))[2]).toBe("Acta de pregrado:4-4");
   });
 
   it("usa las palabras 'apellidos' y 'nombres' si se dictan", () => {
@@ -88,7 +88,7 @@ describe("interpretarDictado", () => {
   });
 
   it("sin 'hasta' asume la secuencia completa", () => {
-    expect(nombres(interpretarDictado("654321 Quintero Pedro sin acta"))).toEqual(["Documento de identidad", "Diploma", "ICFES"]);
+    expect(nombres(interpretarDictado("654321 Quintero Pedro sin acta"))).toEqual(["Documento de identidad", "Diploma de bachiller", "ICFES"]);
   });
 });
 
@@ -97,7 +97,7 @@ describe("documentoPorPagina", () => {
     const d = interpretarDictado("654321 Quintero Pedro hasta el ICFES falta diploma adicional certificado de notas dos paginas");
     expect(documentoPorPagina(d.documentos)).toEqual([
       { nombre: "Documento de identidad", continua: false },
-      { nombre: "Acta", continua: false },
+      { nombre: "Acta de bachiller", continua: false },
       { nombre: "ICFES", continua: false },
       { nombre: "Certificado de notas", continua: false },
       { nombre: "Certificado de notas", continua: true },
@@ -189,5 +189,27 @@ describe("cuadreCarpetas", () => {
   it("avisa si hay de mas y confirma cuando cuadra", () => {
     expect(textoCuadre(cuadreCarpetas(4, 5))).toMatch(/^Hay 1 expediente de más/);
     expect(cuadreCarpetas(4, 4)).toMatchObject({ faltan: 0, sobran: 0 });
+  });
+});
+
+describe("bachiller o pregrado", () => {
+  it("sin decir nada, diploma y acta son de bachiller", () => {
+    expect(nombres(interpretarDictado("321 Quintero Pedro hasta el ICFES")).slice(1, 3)).toEqual(["Diploma de bachiller", "Acta de bachiller"]);
+  });
+
+  it("si se dice pregrado, diploma y acta son de pregrado", () => {
+    expect(nombres(interpretarDictado("321 Quintero Pedro hasta el acta diploma de pregrado")).slice(1, 3)).toEqual(["Diploma de pregrado", "Acta de pregrado"]);
+  });
+
+  it("con hoja de vida, son de pregrado aunque no se diga", () => {
+    const d = interpretarDictado("321 Quintero Pedro hasta el acta adicional hoja de vida tres paginas");
+    expect(nombres(d)).toEqual(["Documento de identidad", "Diploma de pregrado", "Acta de pregrado", "Hoja de vida"]);
+  });
+
+  it("actualiza los registros viejos que decian solo Diploma y Acta", () => {
+    const viejo = [{ nombre: "Documento de identidad", paginas: 1 }, { nombre: "Diploma", paginas: 1 }, { nombre: "Acta", paginas: 1 }, { nombre: "Acta de matrícula", paginas: 2 }];
+    expect(aplicarNivel(viejo).map((d) => d.nombre)).toEqual(["Documento de identidad", "Diploma de bachiller", "Acta de bachiller", "Acta de matrícula"]);
+    const conHoja = [{ nombre: "Documento de identidad", paginas: 1 }, { nombre: "Diploma pregrado", paginas: 1 }, { nombre: "Acta", paginas: 1 }, { nombre: "Hoja de vida", paginas: 3 }];
+    expect(aplicarNivel(conHoja).map((d) => d.nombre)).toEqual(["Documento de identidad", "Diploma de pregrado", "Acta de pregrado", "Hoja de vida"]);
   });
 });

@@ -454,6 +454,15 @@ kbd {
 .tabla-base tbody tr { cursor: pointer; }
 .tabla-base tbody tr.revisado td { background: var(--progress-tint); }
 .tabla-base tbody tr.revisado:hover td { filter: brightness(0.97); }
+/* Lo que organizo un monitor lleva su color (tenue de fondo, fuerte al borde). */
+.tabla-base tbody tr.revisado[style] td { background: color-mix(in srgb, var(--color-fila) 20%, var(--surface)); }
+.tabla-base tbody tr.revisado[style] td:first-child { box-shadow: inset 4px 0 0 var(--color-fila); }
+.colores-monitor { display: flex; gap: 8px; flex-wrap: wrap; }
+.colores-monitor button {
+  width: 34px; height: 34px; border-radius: 999px; padding: 0; border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+.colores-monitor button[aria-checked="true"] { box-shadow: 0 0 0 3px var(--ink); }
 .tabla-base td:last-child, .tabla-base th:last-child { position: static; box-shadow: none; background: inherit; }
 .tabla-base .pill { margin: 1px 4px 1px 0; }
 .enlace-fila { padding: 0; font-variant-numeric: tabular-nums; }

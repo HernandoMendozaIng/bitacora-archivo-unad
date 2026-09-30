@@ -37,6 +37,9 @@ interface Bloque {
 export interface Autor {
   cedula: string;
   nombre: string;
+  // Solo cuando quien guarda es un monitor: lo que marque como revisado
+  // queda como organizado por el (y se resalta con su color).
+  idPublico?: string;
 }
 
 export interface EntradaLog {
@@ -177,7 +180,8 @@ export async function guardarExpedienteBase(
     const snap = await tx.get(ref);
     const bloque = snap.data() as Bloque | undefined;
     if (!bloque?.expedientes?.[clave]) throw new Error("El expediente ya no está en la base.");
-    tx.update(ref, new FieldPath("expedientes", clave), sinIndefinidos({ ...despues, actualizadoEn: en, actualizadoPor: quien.nombre }), "ultimo", clave);
+    const organizadoPor = quien.idPublico && despues.revisado ? quien.idPublico : despues.organizadoPor;
+    tx.update(ref, new FieldPath("expedientes", clave), sinIndefinidos({ ...despues, organizadoPor, actualizadoEn: en, actualizadoPor: quien.nombre }), "ultimo", clave);
     tx.set(doc(collection(db, "log")), entrada);
   });
 }

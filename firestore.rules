@@ -151,7 +151,8 @@ service cloud.firestore {
 
     function usuarioValido(cedula) {
       let d = request.resource.data;
-      return d.keys().hasOnly(['cedula', 'nombre', 'rol', 'creadoEn', 'actualizadoEn', 'idPublico'])
+      return d.keys().hasOnly(['cedula', 'nombre', 'rol', 'creadoEn', 'actualizadoEn', 'idPublico', 'color'])
+        && (!('color' in d) || d.color == null || d.color.matches('#[0-9a-fA-F]{6}'))
         && d.cedula == cedula
         && (!('idPublico' in d) || textoCorto(d.idPublico, 40))
         && textoCorto(d.nombre, 120)
@@ -208,7 +209,7 @@ service cloud.firestore {
     // se identifica con un id al azar que solo conoce su propio perfil.
     function monitorValido(id) {
       let d = request.resource.data;
-      return d.keys().hasOnly(['id', 'nombre', 'tipologia', 'firma', 'metas', 'cajas'])
+      return d.keys().hasOnly(['id', 'nombre', 'tipologia', 'firma', 'color', 'metas', 'cajas'])
         && d.id == id
         && textoCorto(d.nombre, 120)
         && textoCorto(d.tipologia, 120)
