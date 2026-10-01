@@ -37,6 +37,9 @@
   color-scheme: light;
 }
 
+/* Modo oscuro. Se usa de dos formas: automatico (si el equipo esta en modo
+   oscuro y la persona no eligio "Claro") o elegido a mano ("Oscuro"). Los
+   dos bloques tienen los mismos colores; si cambias uno, cambia el otro. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0d1420;
@@ -69,6 +72,38 @@
     --serie-5: #d55181; --serie-6: #008300; --serie-7: #9085e9; --serie-8: #e66767;
     color-scheme: dark;
   }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0d1420;
+  --surface: #151f2e;
+  --surface-2: #1b2839;
+  --ink: #e6edf6;
+  --ink-soft: #a7b4c7;
+  --ink-faint: #74839a;
+  --line: #26344a;
+  --line-strong: #33445d;
+  --accent: #7eaef0;
+  --accent-hover: #9bc1f5;
+  --accent-ink: #0b1a2e;
+  --accent-tint: #1a2d48;
+  --success: #6fcb99;
+  --success-tint: #15301f;
+  --progress: #f1c35e;
+  --progress-tint: #33290f;
+  --danger: #f28b7d;
+  --danger-tint: #3a1d1a;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 28px -14px rgba(0, 0, 0, 0.7);
+  --shadow-lg: 0 24px 60px -20px rgba(0, 0, 0, 0.8);
+  --calor-0: #1b2839;
+  --calor-1: #184f95;
+  --calor-2: #256abf;
+  --calor-3: #5598e7;
+  --calor-4: #9ec5f4;
+  --serie-1: #3987e5; --serie-2: #d95926; --serie-3: #199e70; --serie-4: #c98500;
+  --serie-5: #d55181; --serie-6: #008300; --serie-7: #9085e9; --serie-8: #e66767;
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -658,6 +693,9 @@ dialog.modal::backdrop { background: rgba(10, 18, 30, 0.5); backdrop-filter: blu
   display: flex; flex-direction: column; gap: 22px;
 }
 .login-card .btn-primary { width: 100%; padding-block: 12px; }
+.login { position: relative; }
+.login-tema { position: absolute; top: 16px; right: 16px; }
+.boton-tema { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-soft); }
 
 .cargando {
   min-height: 100dvh; display: grid; place-items: center; color: var(--ink-faint);
@@ -672,6 +710,7 @@ dialog.modal::backdrop { background: rgba(10, 18, 30, 0.5); backdrop-filter: blu
   .tab { padding: 8px 12px; font-size: 13px; white-space: nowrap; flex: 1 0 auto; }
   .usuario-chip { width: 100%; }
   .usuario-chip .btn-text:first-of-type { margin-left: auto; }
+  .boton-tema-texto { display: none; }
   .stats { grid-template-columns: 1fr 1fr; }
   .stats .stat:last-child { grid-column: 1 / -1; }
   .stats.cuatro { grid-template-columns: 1fr 1fr; }

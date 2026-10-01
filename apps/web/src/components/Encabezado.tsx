@@ -2,6 +2,7 @@
 
 import type { Usuario } from "@bitacora/core";
 import { useModo } from "../lib/modo";
+import { BotonTema } from "./BotonTema";
 
 const NOMBRE_MODO = { monitor: "modo monitor", ryc: "modo Registro y Control", director: "modo director" };
 
@@ -29,6 +30,7 @@ export function Encabezado({ usuario, detalle, titulo = "Bitácora de Archivo", 
           <span className="nombre">{usuario.nombre}</span>
           <span className="rol">{puedeCambiar ? `Desarrollador · ${NOMBRE_MODO[modo]}` : detalle}</span>
         </div>
+        <BotonTema />
         <button className="btn-text btn-sm" onClick={onPerfil}>Perfil</button>
         <button className="btn-text btn-sm" onClick={onSalir}>Salir</button>
       </div>

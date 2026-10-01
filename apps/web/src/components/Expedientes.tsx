@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Caja, DocumentoExpediente, Expediente } from "@bitacora/core";
 import {
   SECUENCIA,
+  aCatalogo,
   aplicarNivel,
   nivelDe,
   cuadreCarpetas,
@@ -25,7 +26,7 @@ import {
 import { borrarExpediente, escucharExpedientes, guardarExpediente, mensajeError } from "../lib/repo";
 import { useDictado } from "../lib/useDictado";
 import { EnlaceBase } from "./EnlaceBase";
-import { leerBase } from "../lib/base";
+import { escucharCatalogo, leerBase } from "../lib/base";
 
 interface Props {
   cedula: string;
@@ -62,6 +63,10 @@ export function Expedientes({ cedula, nombre, idPublico, cajas }: Props) {
   const [todos, setTodos] = useState<Expediente[]>([]);
 
   useEffect(() => escucharExpedientes(cedula, setTodos), [cedula]);
+  // Tipos documentales de la base (hoja Listas): se sugieren al escribir un
+  // adicional y el dictado los usa para nombrarlos igual que en la base.
+  const [catalogo, setCatalogo] = useState<string[]>([]);
+  useEffect(() => escucharCatalogo(setCatalogo), []);
 
   // Los expedientes que se dictaron cuando se decia solo "Diploma" y
   // "Acta" se actualizan una vez al nivel correcto (bachiller, o pregrado
@@ -81,6 +86,7 @@ export function Expedientes({ cedula, nombre, idPublico, cajas }: Props) {
   if (caja) {
     return (
       <CajaExpedientes
+        catalogo={catalogo}
         cedula={cedula}
         nombre={nombre}
         idPublico={idPublico}
@@ -192,6 +198,7 @@ function ExportarMios({ nombre, cajas }: { nombre: string; cajas: Caja[] }) {
 }
 
 interface PropsCaja {
+  catalogo: string[];
   cedula: string;
   nombre: string;
   idPublico?: string;
@@ -203,7 +210,7 @@ interface PropsCaja {
 // Mientras reviso la caja voy dictando cada expediente: documento,
 // apellidos, nombres y hasta que documento tiene. La app lo reparte en los
 // campos, yo corrijo lo que haya entendido mal y guardo.
-function CajaExpedientes({ cedula, nombre, idPublico, caja, expedientes, onVolver }: PropsCaja) {
+function CajaExpedientes({ catalogo, cedula, nombre, idPublico, caja, expedientes, onVolver }: PropsCaja) {
   const [borrador, setBorrador] = useState<Borrador>(VACIO);
   const [dictado, setDictado] = useState("");
   const [nuevoAdicional, setNuevoAdicional] = useState("");
@@ -217,7 +224,7 @@ function CajaExpedientes({ cedula, nombre, idPublico, caja, expedientes, onVolve
   const voz = useDictado((texto) => aplicarDictado(texto));
   function aplicarDictado(texto: string) {
     setDictado(texto);
-    const d = interpretarDictado(texto);
+    const d = interpretarDictado(texto, catalogo);
     setBorrador((b) => ({ ...b, ...d }));
   }
 
@@ -457,9 +464,13 @@ function CajaExpedientes({ cedula, nombre, idPublico, caja, expedientes, onVolve
               ))}
             </ol>
             <div className="acciones">
+              <datalist id="catalogo-adicionales">
+                {catalogo.filter((t) => posicionEnSecuencia(t) < 0).map((t) => <option key={t} value={t} />)}
+              </datalist>
               <input
                 className="entrada-adicional"
-                placeholder="Documento adicional"
+                placeholder="Documento adicional (escribe para ver la lista)"
+                list="catalogo-adicionales"
                 aria-label="Documento adicional"
                 value={nuevoAdicional}
                 onChange={(e) => setNuevoAdicional(e.target.value)}
@@ -470,7 +481,7 @@ function CajaExpedientes({ cedula, nombre, idPublico, caja, expedientes, onVolve
                 disabled={!nuevoAdicional.trim()}
                 onClick={(e) => {
                   soltarFocoSiEsClic(e);
-                  cambiarDocumentos([...borrador.documentos, { nombre: nuevoAdicional.trim(), paginas: 1 }]);
+                  cambiarDocumentos([...borrador.documentos, { nombre: aCatalogo(nuevoAdicional.trim(), catalogo), paginas: 1 }]);
                   setNuevoAdicional("");
                 }}
               >

@@ -2,7 +2,7 @@
 // Se corren con `npm test`.
 
 import { describe, expect, it } from "vitest";
-import { aplicarNivel, cuadreCarpetas, textoCuadre, documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
+import { aCatalogo, aplicarNivel, cuadreCarpetas, textoCuadre, documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
 
 const nombres = (d: { documentos: { nombre: string }[] }) => d.documentos.map((x) => x.nombre);
 const paginas = (d: { documentos: { nombre: string; paginas: number }[] }) =>
@@ -214,5 +214,27 @@ describe("bachiller o pregrado", () => {
     expect(aplicarNivel(viejo).map((d) => d.nombre)).toEqual(["Documento de identidad", "Diploma de bachiller", "Acta de bachiller", "Acta de matrícula"]);
     const conHoja = [{ nombre: "Documento de identidad", paginas: 1 }, { nombre: "Diploma pregrado", paginas: 1 }, { nombre: "Acta", paginas: 1 }, { nombre: "Hoja de vida", paginas: 3 }];
     expect(aplicarNivel(conHoja).map((d) => d.nombre)).toEqual(["Documento de identidad", "Diploma de pregrado", "Acta de pregrado", "Hoja de vida"]);
+  });
+});
+
+describe("varios adicionales y lista de la base", () => {
+  const catalogo = ["Copia de la cedula de ciudadanía", "Certificado SISBEN", "Hoja de vida", "Acta de Matricula",
+    "Copia Certificado Electoral", "Soporte Unidad de Victimas", "Registro unico de victimas", "Certificado de notas", "Certificado de estudio"];
+
+  it("cada 'adicional' es otro documento", () => {
+    const d = interpretarDictado("321 Quintero Pedro hasta el ICFES adicional sisben adicional certificado electoral adicional acta de matrícula dos páginas");
+    expect(nombres(d).slice(4)).toEqual(["Sisben", "Certificado electoral", "Acta de matrícula"]);
+    expect(paginas(d).at(-1)).toBe("Acta de matrícula:7-8");
+  });
+
+  it("con la lista de la base usa sus nombres", () => {
+    const d = interpretarDictado("321 Quintero Pedro hasta el ICFES adicional sisbén además unidad de víctimas adicional acta de matrícula", catalogo);
+    expect(nombres(d).slice(4)).toEqual(["Certificado SISBEN", "Soporte Unidad de Victimas", "Acta de Matricula"]);
+  });
+
+  it("si hay duda deja lo dictado", () => {
+    expect(aCatalogo("Certificado", catalogo)).toBe("Certificado");
+    expect(aCatalogo("Carta del rector", catalogo)).toBe("Carta del rector");
+    expect(aCatalogo("certificado electoral", catalogo)).toBe("Copia Certificado Electoral");
   });
 });

@@ -1,4 +1,4 @@
-import { sinTildes } from "./texto";
+import { paraBuscar, sinTildes } from "./texto";
 import { compararDocumento } from "./registro";
 // Expedientes que Hernando dicta por voz mientras revisa cada caja, para
 // despues pasarlos con calma a la base de datos oficial en Excel.
@@ -367,7 +367,23 @@ export interface Dictado {
 // clave (hasta, falta/sin, adicional/ademas). Si no se dice "hasta", asumo
 // la secuencia completa. Lo que no entienda se corrige en el formulario:
 // esto solo ahorra escribir, no reemplaza revisar.
-export function interpretarDictado(dictado: string): Dictado {
+// El nombre de la lista de la base (hoja Listas) que corresponde a lo
+// dictado: igual (sin contar tildes, mayusculas ni "Copia"), o el UNICO que
+// contiene todas las palabras dictadas ("sisben" -> "Certificado SISBEN").
+// Si hay varios posibles o ninguno, se deja lo dictado.
+export function aCatalogo(nombre: string, catalogo: string[] = []): string {
+  if (!catalogo.length) return nombre;
+  const q = paraBuscar(nombre);
+  const sinCopia = (c: string) => paraBuscar(c).replace(/^copia (de )?/, "");
+  const exacto = catalogo.find((c) => paraBuscar(c) === q || sinCopia(c) === q);
+  if (exacto) return exacto.trim();
+  const palabras = q.split(" ").filter((p) => p.length > 2 && !["del", "las", "los"].includes(p));
+  if (!palabras.length) return nombre;
+  const posibles = catalogo.filter((c) => palabras.every((p) => paraBuscar(c).includes(p)));
+  return posibles.length === 1 ? posibles[0].trim() : nombre;
+}
+
+export function interpretarDictado(dictado: string, catalogo: string[] = []): Dictado {
   const { base, plano: texto } = preparar(numerosEnCifras(dictado));
 
   // Documento: el primer numero largo, aunque venga partido ("109 637 2845")
@@ -422,12 +438,19 @@ export function interpretarDictado(dictado: string): Dictado {
   const extra = resto.match(/\b(?:adicional(?:es)?|ademas)(?: tiene)?(?: un| una| el| la)? (.+)$/);
   if (extra) {
     const desde = extra.index! + extra[0].length - extra[1].length;
-    for (const parte of restoBase.slice(desde).split(/,| y (?=\p{L})/u)) {
+    // Cada "adicional" (o "ademas") empieza otro documento: "adicional
+    // sisben adicional hoja de vida" son dos.
+    for (const parte of restoBase.slice(desde).split(/,| y (?=\p{L})|\s(?:adicional(?:es)?|adem[aá]s)(?:\s+tiene)?(?:\s+(?:un|una|el|la))?(?=\s)/iu)) {
       const limpia = parte.replace(/^\s*(un|una|el|la|los|las)\s+/, "").trim();
       if (!limpia) continue;
       const paginas = sinTildes(limpia).match(PAGINAS);
       const nombre = (paginas ? limpia.slice(0, paginas.index) + limpia.slice(paginas.index! + paginas[0].length) : limpia).trim();
-      if (nombre) documentos.push({ nombre: nombre.charAt(0).toUpperCase() + nombre.slice(1), paginas: paginas ? aNumero(paginas[1]) : 1 });
+      if (nombre) {
+        documentos.push({
+          nombre: aCatalogo(nombre.charAt(0).toUpperCase() + nombre.slice(1), catalogo),
+          paginas: paginas ? aNumero(paginas[1]) : 1,
+        });
+      }
     }
   }
 

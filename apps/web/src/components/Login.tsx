@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { pinValido } from "@bitacora/core";
 import { IngresoError, configuracionInicial, ingresar, sistemaIniciado, type Sesion } from "../lib/cuentas";
+import { BotonTema } from "./BotonTema";
 
 interface Props {
   onIngreso: (sesion: Sesion) => void;
@@ -23,6 +24,7 @@ export function Login({ onIngreso }: Props) {
 
   return (
     <main className="login">
+      <div className="login-tema"><BotonTema /></div>
       <div className="login-card">
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div className="eyebrow">Registro documental · UNAD</div>
