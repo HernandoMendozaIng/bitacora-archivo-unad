@@ -374,13 +374,41 @@ export interface Dictado {
 export function aCatalogo(nombre: string, catalogo: string[] = []): string {
   if (!catalogo.length) return nombre;
   const q = paraBuscar(nombre);
-  const sinCopia = (c: string) => paraBuscar(c).replace(/^copia (de )?/, "");
+  const sinCopia = (c: string) => paraBuscar(c).replace(/^copia (de )?(la |el )?/, "");
   const exacto = catalogo.find((c) => paraBuscar(c) === q || sinCopia(c) === q);
   if (exacto) return exacto.trim();
   const palabras = q.split(" ").filter((p) => p.length > 2 && !["del", "las", "los"].includes(p));
   if (!palabras.length) return nombre;
   const posibles = catalogo.filter((c) => palabras.every((p) => paraBuscar(c).includes(p)));
   return posibles.length === 1 ? posibles[0].trim() : nombre;
+}
+
+// Los documentos adicionales que no estan en la lista de la base (sin
+// contar tildes, mayusculas ni "Copia"), sin repetir. Los de la secuencia
+// (identidad, diploma, acta, ICFES) nunca cuentan como nuevos.
+export function nuevosParaCatalogo(documentos: DocumentoExpediente[], catalogo: string[]): string[] {
+  const conocidos = new Set(catalogo.flatMap((c) => [paraBuscar(c), paraBuscar(c).replace(/^copia (de )?(la |el )?/, "")]));
+  const nuevos = new Map<string, string>();
+  for (const { nombre } of documentos) {
+    const clave = paraBuscar(nombre);
+    if (clave && posicionEnSecuencia(nombre) < 0 && !conocidos.has(clave) && !nuevos.has(clave)) nuevos.set(clave, nombre.trim());
+  }
+  return [...nuevos.values()];
+}
+
+// "sisben y hoja de vida" son dos documentos, pero "paz y salvo" (o
+// cualquier nombre de la lista que lleve "y") es uno solo.
+const CON_Y = ["paz y salvo"];
+function separarPorY(texto: string, catalogo: string[]): string[] {
+  const compuestos = [...CON_Y, ...catalogo.map(paraBuscar).filter((c) => c.includes(" y "))];
+  const piezas = texto.split(/ y (?=\p{L})/u);
+  const salida = [piezas[0]];
+  for (const pieza of piezas.slice(1)) {
+    const union = `${paraBuscar(salida[salida.length - 1]).split(" ").pop()} y ${paraBuscar(pieza).split(" ")[0]}`;
+    if (compuestos.some((c) => c.includes(union))) salida[salida.length - 1] += ` y ${pieza}`;
+    else salida.push(pieza);
+  }
+  return salida;
 }
 
 export function interpretarDictado(dictado: string, catalogo: string[] = []): Dictado {
@@ -440,7 +468,11 @@ export function interpretarDictado(dictado: string, catalogo: string[] = []): Di
     const desde = extra.index! + extra[0].length - extra[1].length;
     // Cada "adicional" (o "ademas") empieza otro documento: "adicional
     // sisben adicional hoja de vida" son dos.
-    for (const parte of restoBase.slice(desde).split(/,| y (?=\p{L})|\s(?:adicional(?:es)?|adem[aá]s)(?:\s+tiene)?(?:\s+(?:un|una|el|la))?(?=\s)/iu)) {
+    const partes = restoBase
+      .slice(desde)
+      .split(/,|\s(?:adicional(?:es)?|adem[aá]s)(?:\s+tiene)?(?:\s+(?:un|una|el|la))?(?=\s)/iu)
+      .flatMap((p) => separarPorY(p, catalogo));
+    for (const parte of partes) {
       const limpia = parte.replace(/^\s*(un|una|el|la|los|las)\s+/, "").trim();
       if (!limpia) continue;
       const paginas = sinTildes(limpia).match(PAGINAS);

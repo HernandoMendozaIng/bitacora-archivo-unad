@@ -2,7 +2,7 @@
 // Se corren con `npm test`.
 
 import { describe, expect, it } from "vitest";
-import { aCatalogo, aplicarNivel, cuadreCarpetas, textoCuadre, documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
+import { aCatalogo, aplicarNivel, nuevosParaCatalogo, cuadreCarpetas, textoCuadre, documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
 
 const nombres = (d: { documentos: { nombre: string }[] }) => d.documentos.map((x) => x.nombre);
 const paginas = (d: { documentos: { nombre: string; paginas: number }[] }) =>
@@ -236,5 +236,30 @@ describe("varios adicionales y lista de la base", () => {
     expect(aCatalogo("Certificado", catalogo)).toBe("Certificado");
     expect(aCatalogo("Carta del rector", catalogo)).toBe("Carta del rector");
     expect(aCatalogo("certificado electoral", catalogo)).toBe("Copia Certificado Electoral");
+  });
+});
+
+describe("nuevosParaCatalogo", () => {
+  it("solo los adicionales que no estan en la lista", () => {
+    const docs = [
+      { nombre: "Documento de identidad", paginas: 1 }, { nombre: "Diploma de pregrado", paginas: 1 },
+      { nombre: "Hoja de vida", paginas: 1 }, { nombre: "cédula de ciudadanía", paginas: 1 },
+      { nombre: "Carta del rector", paginas: 1 }, { nombre: "carta del rector", paginas: 2 },
+    ];
+    expect(nuevosParaCatalogo(docs, ["Hoja de vida", "Copia de la cedula de ciudadanía"])).toEqual([]
+      .concat(["Carta del rector"] as never[]));
+  });
+});
+
+describe("documentos con 'y' en el nombre", () => {
+  it("paz y salvo es uno; sisben y hoja de vida son dos", () => {
+    const d = interpretarDictado("321 Quintero Pedro hasta el ICFES adicional paz y salvo dos páginas adicional sisben y hoja de vida");
+    expect(nombres(d).slice(4)).toEqual(["Paz y salvo", "Sisben", "Hoja de vida"]);
+    expect(paginas(d)[4]).toBe("Paz y salvo:5-6");
+  });
+
+  it("usa los nombres de la lista que llevan 'y'", () => {
+    const d = interpretarDictado("321 Quintero Pedro hasta el ICFES adicional recibo de pago y soportes", ["Recibo de Pago y Soportes de Pago"]);
+    expect(nombres(d).slice(4)).toEqual(["Recibo de Pago y Soportes de Pago"]);
   });
 });

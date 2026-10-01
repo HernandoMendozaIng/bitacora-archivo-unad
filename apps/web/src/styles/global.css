@@ -695,6 +695,12 @@ dialog.modal::backdrop { background: rgba(10, 18, 30, 0.5); backdrop-filter: blu
 .login-card .btn-primary { width: 100%; padding-block: 12px; }
 .login { position: relative; }
 .login-tema { position: absolute; top: 16px; right: 16px; }
+.aviso-catalogo {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+  padding: 10px 12px; border-radius: 8px;
+  background: var(--progress-tint); color: var(--ink); font-size: 0.875rem;
+}
+.aviso-catalogo .acciones { margin: 0; }
 .boton-tema { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-soft); }
 
 .cargando {

@@ -93,6 +93,16 @@ export function escucharCatalogo(onCambio: (tipos: string[]) => void): Unsubscri
   return escucharDoc(doc(db, "catalogo", "documentos"), (snap) => onCambio((snap.data()?.tipos as string[]) ?? []));
 }
 
+// Suma tipos documentales nuevos a la lista de la base (sin repetir). Lo
+// usa el dictado de expedientes cuando aparece un documento que no estaba.
+export async function agregarAlCatalogo(tipos: string[]) {
+  const ref = doc(db, "catalogo", "documentos");
+  await runTransaction(db, async (tx) => {
+    const actual = await tx.get(ref);
+    tx.set(ref, { tipos: unirCatalogo((actual.data()?.tipos as string[]) ?? [], tipos) });
+  });
+}
+
 // Lo que paso al importar: cuantos se agregaron, actualizaron o conservaron.
 export interface ResultadoImportacion {
   bloques: number;

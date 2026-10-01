@@ -6,6 +6,7 @@ import type { Caja, DocumentoExpediente, Expediente } from "@bitacora/core";
 import {
   SECUENCIA,
   aCatalogo,
+  nuevosParaCatalogo,
   aplicarNivel,
   nivelDe,
   cuadreCarpetas,
@@ -26,7 +27,7 @@ import {
 import { borrarExpediente, escucharExpedientes, guardarExpediente, mensajeError } from "../lib/repo";
 import { useDictado } from "../lib/useDictado";
 import { EnlaceBase } from "./EnlaceBase";
-import { escucharCatalogo, leerBase } from "../lib/base";
+import { agregarAlCatalogo, escucharCatalogo, leerBase } from "../lib/base";
 
 interface Props {
   cedula: string;
@@ -218,6 +219,28 @@ function CajaExpedientes({ catalogo, cedula, nombre, idPublico, caja, expediente
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
   const [confirmarBorrado, setConfirmarBorrado] = useState<string | null>(null);
+  // Documentos nuevos que ya conteste "solo en este expediente": no vuelvo a
+  // preguntar por ellos mientras siga en la caja.
+  const [noAgregar, setNoAgregar] = useState<string[]>([]);
+  const [agregandoLista, setAgregandoLista] = useState(false);
+  // Los nuevos de expedientes ya guardados sin contestar la pregunta: la
+  // pregunta sigue visible aunque el formulario se limpie.
+  const [pendientesLista, setPendientesLista] = useState<DocumentoExpediente[]>([]);
+  const nuevos = catalogo.length
+    ? nuevosParaCatalogo([...pendientesLista, ...borrador.documentos], catalogo).filter((n) => !noAgregar.includes(n.toLowerCase()))
+    : [];
+
+  async function sumarALista() {
+    setAgregandoLista(true);
+    try {
+      await agregarAlCatalogo(nuevos);
+      setPendientesLista([]);
+    } catch (err) {
+      setError(mensajeError(err));
+    } finally {
+      setAgregandoLista(false);
+    }
+  }
 
   // Cada vez que cambia lo dictado (por voz o escrito) vuelvo a llenar los
   // campos; lo que corrija a mano despues de dictar se respeta.
@@ -312,6 +335,7 @@ function CajaExpedientes({ catalogo, cedula, nombre, idPublico, caja, expediente
         new Promise<"pendiente">((listo) => setTimeout(() => listo("pendiente"), 2500)),
       ]);
       envio.catch((err) => setError(`No se pudo subir ${quien}: ${mensajeError(err)}`));
+      if (nuevos.length) setPendientesLista((p) => [...p, ...nuevos.map((nombre) => ({ nombre, paginas: 1 }))]);
       setAviso(
         resultado === "subido"
           ? `Guardado: ${quien} (${documento}).`
@@ -489,6 +513,27 @@ function CajaExpedientes({ catalogo, cedula, nombre, idPublico, caja, expediente
               </button>
             </div>
             <span className="hint">{faltan.length ? `Faltan: ${faltan.join(", ")}.` : "Tiene todos los documentos de la secuencia."}</span>
+            {nuevos.length > 0 && (
+              <div className="aviso-catalogo" role="status">
+                <span>
+                  {nuevos.length === 1 ? "Este documento no está" : "Estos documentos no están"} en la lista de la base:{" "}
+                  <strong>{nuevos.join(", ")}</strong>. ¿{nuevos.length === 1 ? "Lo" : "Los"} agrego a la lista?
+                </span>
+                <span className="acciones">
+                  <button type="button" className="btn-secondary btn-sm" onClick={sumarALista} disabled={agregandoLista}>
+                    {agregandoLista ? "Agregando…" : "Sí, agregar a la lista"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-text btn-sm"
+                    onClick={() => setNoAgregar((n) => [...n, ...nuevos.map((x) => x.toLowerCase())])}
+                    disabled={agregandoLista}
+                  >
+                    No, solo en este expediente
+                  </button>
+                </span>
+              </div>
+            )}
           </div>
 
           {error && <div className="error-msg">{error}</div>}
