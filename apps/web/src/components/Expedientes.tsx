@@ -623,10 +623,10 @@ function TablaPorPaginas({ expedientes, confirmarBorrado, onEditar, onBorrar }: 
             <th>Documento</th>
             <th>Apellidos</th>
             <th>Nombres</th>
+            <th>Faltan</th>
             {Array.from({ length: columnas }, (_, i) => (
               <th key={i} className="pag">{i + 1}</th>
             ))}
-            <th>Faltan</th>
             <th><span className="sr-only">Acciones</span></th>
           </tr>
         </thead>
@@ -637,6 +637,7 @@ function TablaPorPaginas({ expedientes, confirmarBorrado, onEditar, onBorrar }: 
               <td className="num">{x.documento}</td>
               <td>{x.apellidos}</td>
               <td>{x.nombres}</td>
+              <td className="faltan">{faltantes(x.documentos).join(", ") || "—"}</td>
               {Array.from({ length: columnas }, (_, i) => {
                 const p = paginas[i];
                 return (
@@ -645,7 +646,6 @@ function TablaPorPaginas({ expedientes, confirmarBorrado, onEditar, onBorrar }: 
                   </td>
                 );
               })}
-              <td className="faltan">{faltantes(x.documentos).join(", ") || "—"}</td>
               <td>
                 <div className="acciones-fila">
                   <button className="btn-secondary btn-sm" onClick={() => onEditar(x)}>Editar</button>
