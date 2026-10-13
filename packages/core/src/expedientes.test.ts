@@ -11,7 +11,7 @@ const paginas = (d: { documentos: { nombre: string; paginas: number }[] }) =>
 describe("paginar", () => {
   it("si falta el diploma, el acta pasa a la pagina 2", () => {
     const docs = [
-      { nombre: "Documento de identidad", paginas: 1 },
+      { nombre: "Copia de la cedula de ciudadanía", paginas: 1 },
       { nombre: "Acta de bachiller", paginas: 1 },
       { nombre: "ICFES", paginas: 1 },
     ];
@@ -21,7 +21,7 @@ describe("paginar", () => {
 
   it("un documento de varias paginas corre a los siguientes", () => {
     const docs = [
-      { nombre: "Documento de identidad", paginas: 1 },
+      { nombre: "Copia de la cedula de ciudadanía", paginas: 1 },
       { nombre: "Diploma de bachiller", paginas: 2 },
       { nombre: "Acta de bachiller", paginas: 1 },
     ];
@@ -35,7 +35,7 @@ describe("interpretarDictado", () => {
     expect(d.documento).toBe("1096372845");
     expect(d.apellidos).toBe("Mendoza Torres");
     expect(d.nombres).toBe("Hernando José");
-    expect(paginas(d)).toEqual(["Documento de identidad:1-1", "Diploma de bachiller:2-2", "Acta de bachiller:3-3", "ICFES:4-4"]);
+    expect(paginas(d)).toEqual(["Copia de la cedula de ciudadanía:1-1", "Diploma de bachiller:2-2", "Acta de bachiller:3-3", "ICFES:4-4"]);
   });
 
   it("junta el numero aunque el dictado lo parta", () => {
@@ -43,7 +43,7 @@ describe("interpretarDictado", () => {
   });
 
   it("'hasta el acta' deja por fuera el ICFES", () => {
-    expect(nombres(interpretarDictado("654321 Quintero Pedro hasta el acta"))).toEqual(["Documento de identidad", "Diploma de bachiller", "Acta de bachiller"]);
+    expect(nombres(interpretarDictado("654321 Quintero Pedro hasta el acta"))).toEqual(["Copia de la cedula de ciudadanía", "Diploma de bachiller", "Acta de bachiller"]);
   });
 
   it("reconoce como ICFES lo que el reconocimiento de voz escribe como IFE", () => {
@@ -52,12 +52,12 @@ describe("interpretarDictado", () => {
 
   it("quita el faltante y sube de pagina lo que sigue", () => {
     const d = interpretarDictado("654321 Quintero Pedro hasta el ICFES falta el diploma");
-    expect(paginas(d)).toEqual(["Documento de identidad:1-1", "Acta de bachiller:2-2", "ICFES:3-3"]);
+    expect(paginas(d)).toEqual(["Copia de la cedula de ciudadanía:1-1", "Acta de bachiller:2-2", "ICFES:3-3"]);
   });
 
   it("acepta varios faltantes", () => {
     expect(nombres(interpretarDictado("654321 Quintero Pedro hasta el ICFES faltan diploma y acta"))).toEqual([
-      "Documento de identidad",
+      "Copia de la cedula de ciudadanía",
       "ICFES",
     ]);
   });
@@ -67,7 +67,7 @@ describe("interpretarDictado", () => {
       "654321 Quintero Pedro hasta el ICFES adicional certificado de notas dos páginas y carta de solicitud",
     );
     expect(paginas(d)).toEqual([
-      "Documento de identidad:1-1",
+      "Copia de la cedula de ciudadanía:1-1",
       "Diploma de bachiller:2-2",
       "Acta de bachiller:3-3",
       "ICFES:4-4",
@@ -91,7 +91,7 @@ describe("interpretarDictado", () => {
   });
 
   it("sin 'hasta' asume la secuencia completa", () => {
-    expect(nombres(interpretarDictado("654321 Quintero Pedro sin acta"))).toEqual(["Documento de identidad", "Diploma de bachiller", "ICFES"]);
+    expect(nombres(interpretarDictado("654321 Quintero Pedro sin acta"))).toEqual(["Copia de la cedula de ciudadanía", "Diploma de bachiller", "ICFES"]);
   });
 });
 
@@ -99,7 +99,7 @@ describe("documentoPorPagina", () => {
   it("pone en cada pagina su documento y marca las continuaciones", () => {
     const d = interpretarDictado("654321 Quintero Pedro hasta el ICFES falta diploma adicional certificado de notas dos paginas");
     expect(documentoPorPagina(d.documentos)).toEqual([
-      { nombre: "Documento de identidad", continua: false },
+      { nombre: "Copia de la cedula de ciudadanía", continua: false },
       { nombre: "Acta de bachiller", continua: false },
       { nombre: "ICFES", continua: false },
       { nombre: "Certificado de notas", continua: false },
@@ -206,14 +206,14 @@ describe("bachiller o pregrado", () => {
 
   it("con hoja de vida, son de pregrado aunque no se diga", () => {
     const d = interpretarDictado("321 Quintero Pedro hasta el acta adicional hoja de vida tres paginas");
-    expect(nombres(d)).toEqual(["Documento de identidad", "Diploma de pregrado", "Acta de pregrado", "Hoja de vida"]);
+    expect(nombres(d)).toEqual(["Copia de la cedula de ciudadanía", "Diploma de pregrado", "Acta de pregrado", "Hoja de vida"]);
   });
 
   it("actualiza los registros viejos que decian solo Diploma y Acta", () => {
-    const viejo = [{ nombre: "Documento de identidad", paginas: 1 }, { nombre: "Diploma", paginas: 1 }, { nombre: "Acta", paginas: 1 }, { nombre: "Acta de matrícula", paginas: 2 }];
-    expect(aplicarNivel(viejo).map((d) => d.nombre)).toEqual(["Documento de identidad", "Diploma de bachiller", "Acta de bachiller", "Acta de matrícula"]);
-    const conHoja = [{ nombre: "Documento de identidad", paginas: 1 }, { nombre: "Diploma pregrado", paginas: 1 }, { nombre: "Acta", paginas: 1 }, { nombre: "Hoja de vida", paginas: 3 }];
-    expect(aplicarNivel(conHoja).map((d) => d.nombre)).toEqual(["Documento de identidad", "Diploma de pregrado", "Acta de pregrado", "Hoja de vida"]);
+    const viejo = [{ nombre: "Copia de la cedula de ciudadanía", paginas: 1 }, { nombre: "Diploma", paginas: 1 }, { nombre: "Acta", paginas: 1 }, { nombre: "Acta de matrícula", paginas: 2 }];
+    expect(aplicarNivel(viejo).map((d) => d.nombre)).toEqual(["Copia de la cedula de ciudadanía", "Diploma de bachiller", "Acta de bachiller", "Acta de matrícula"]);
+    const conHoja = [{ nombre: "Copia de la cedula de ciudadanía", paginas: 1 }, { nombre: "Diploma pregrado", paginas: 1 }, { nombre: "Acta", paginas: 1 }, { nombre: "Hoja de vida", paginas: 3 }];
+    expect(aplicarNivel(conHoja).map((d) => d.nombre)).toEqual(["Copia de la cedula de ciudadanía", "Diploma de pregrado", "Acta de pregrado", "Hoja de vida"]);
   });
 });
 
@@ -242,7 +242,7 @@ describe("varios adicionales y lista de la base", () => {
 describe("nuevosParaCatalogo", () => {
   it("solo los adicionales que no estan en la lista", () => {
     const docs = [
-      { nombre: "Documento de identidad", paginas: 1 }, { nombre: "Diploma de pregrado", paginas: 1 },
+      { nombre: "Copia de la cedula de ciudadanía", paginas: 1 }, { nombre: "Diploma de pregrado", paginas: 1 },
       { nombre: "Hoja de vida", paginas: 1 }, { nombre: "cédula de ciudadanía", paginas: 1 },
       { nombre: "Carta del rector", paginas: 1 }, { nombre: "carta del rector", paginas: 2 },
     ];
@@ -268,7 +268,7 @@ describe("exportar lo dictado", () => {
   const dictado = {
     id: "x", cajaId: "c7", cajaNumero: "7", documento: "321", apellidos: "Mendoza Torres", nombres: "Hernando", creadoEn: "",
     documentos: [
-      { nombre: "Documento de identidad", paginas: 1 },
+      { nombre: "Copia de la cedula de ciudadanía", paginas: 1 },
       { nombre: "Diploma de bachiller", paginas: 2 },
       { nombre: "Sisben", paginas: 1 },
     ],
@@ -290,7 +290,7 @@ describe("exportar lo dictado", () => {
     const plantilla = ["Copia de la cedula de ciudadania", "Copia diploma de bachiller", "Copia acta de bachiller", "Copia Examen de Estado ICFES", "Recibo de pago"]
       .map((tipo, i) => ({ fecha: "05/10/2021", tipo, folio: String(i + 1) }));
     const sinDiploma = [
-      { nombre: "Documento de identidad", paginas: 1 },
+      { nombre: "Copia de la cedula de ciudadanía", paginas: 1 },
       { nombre: "Acta de bachiller", paginas: 1 },
       { nombre: "ICFES", paginas: 2 },
     ];
@@ -301,8 +301,16 @@ describe("exportar lo dictado", () => {
     ]);
   });
 
+  it("el documento de identidad se llama como en la lista de la base, tambien en lo ya guardado", () => {
+    expect(nombres(interpretarDictado("654321 Quintero Pedro hasta la cedula"))).toEqual(["Copia de la cedula de ciudadanía"]);
+    const viejo = [{ nombre: "Documento de identidad", paginas: 2 }, { nombre: "ICFES", paginas: 1 }];
+    expect(aplicarNivel(viejo)).toEqual([{ nombre: "Copia de la cedula de ciudadanía", paginas: 2 }, { nombre: "ICFES", paginas: 1 }]);
+    expect(faltantes(viejo)).toEqual(["Diploma de bachiller", "Acta de bachiller"]);
+    expect(documentosDictados(aplicarNivel(viejo))[0]).toEqual({ fecha: null, tipo: "Copia de la cedula de ciudadanía", folio: "1-2" });
+  });
+
   it("lo que falta queda en Observaciones, sin borrar ni repetir lo que ya decia", () => {
-    const docs = [{ nombre: "Documento de identidad", paginas: 1 }, { nombre: "ICFES", paginas: 1 }];
+    const docs = [{ nombre: "Copia de la cedula de ciudadanía", paginas: 1 }, { nombre: "ICFES", paginas: 1 }];
     expect(observacionFaltantes(docs)).toBe("Falta documento Diploma de bachiller; Falta documento Acta de bachiller");
     expect(observacionFaltantes(docs, "Carpeta rota; Falta documento Diploma de bachiller")).toBe(
       "Carpeta rota; Falta documento Diploma de bachiller; Falta documento Acta de bachiller",

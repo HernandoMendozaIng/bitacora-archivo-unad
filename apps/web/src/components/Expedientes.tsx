@@ -24,6 +24,7 @@ import {
   paginar,
   posicionEnSecuencia,
   textoPaginas,
+  tipoCorto,
 } from "@bitacora/core";
 import { borrarExpediente, escucharExpedientes, guardarExpediente, mensajeError } from "../lib/repo";
 import { useDictado } from "../lib/useDictado";
@@ -48,7 +49,7 @@ interface Borrador {
 
 const VACIO: Borrador = { documento: "", apellidos: "", nombres: "", documentos: hastaDocumento(SECUENCIA.length - 1) };
 
-const CORTOS = ["Identidad", "Diploma", "Acta", "ICFES"];
+const CORTOS = ["Cédula", "Diploma", "Acta", "ICFES"];
 
 function grupoDe(c: Caja) {
   return c.anioDocumentos !== null && esClasificacion(c.clasificacion)
@@ -72,7 +73,8 @@ export function Expedientes({ cedula, nombre, idPublico, cajas }: Props) {
 
   // Los expedientes que se dictaron cuando se decia solo "Diploma" y
   // "Acta" se actualizan una vez al nivel correcto (bachiller, o pregrado
-  // si traen hoja de vida).
+  // si traen hoja de vida), y los que decian "Documento de identidad" pasan
+  // a "Copia de la cedula de ciudadanía".
   const actualizados = useRef(new Set<string>());
   useEffect(() => {
     for (const e of todos) {
@@ -644,8 +646,8 @@ function TablaPorPaginas({ expedientes, confirmarBorrado, onEditar, onBorrar }: 
               {Array.from({ length: columnas }, (_, i) => {
                 const p = paginas[i];
                 return (
-                  <td key={i} className={p?.continua ? "pag continua" : "pag"}>
-                    {p ? p.nombre : ""}
+                  <td key={i} className={p?.continua ? "pag continua" : "pag"} title={p?.nombre}>
+                    {p ? tipoCorto(p.nombre) : ""}
                   </td>
                 );
               })}

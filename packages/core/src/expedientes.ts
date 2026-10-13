@@ -8,8 +8,9 @@ import type { DocumentoRegistro, ExpedienteBase } from "./registro";
 // ICFES" es decir que tiene los cuatro; lo que falte se salta y lo que
 // sigue sube de pagina; lo adicional va despues del ultimo de la secuencia.
 
-// El orden fijo de los documentos de un expediente.
-export const SECUENCIA = ["Documento de identidad", "Diploma de bachiller", "Acta de bachiller", "ICFES"] as const;
+// El orden fijo de los documentos de un expediente. El de identidad va con
+// el nombre que tiene en la lista de la base.
+export const SECUENCIA = ["Copia de la cedula de ciudadanía", "Diploma de bachiller", "Acta de bachiller", "ICFES"] as const;
 
 // El diploma y el acta son de bachiller salvo que se diga "pregrado"; si
 // el expediente trae hoja de vida, son de pregrado (es un estudiante que ya
@@ -30,13 +31,15 @@ export function nivelDe(documentos: DocumentoExpediente[]): Nivel {
   return documentos.some((d) => /pregrado|hoja de vida/i.test(d.nombre)) ? "pregrado" : "bachiller";
 }
 
-// Pone el diploma y el acta con su nivel correcto (sirve para los
-// expedientes que se dictaron cuando decian solo "Diploma" y "Acta").
+// Pone los documentos de la secuencia con su nombre de hoy: el diploma y el
+// acta con su nivel correcto y el de identidad como "Copia de la cedula de
+// ciudadanía" (sirve para los expedientes que se dictaron cuando decian solo
+// "Diploma" y "Acta", o "Documento de identidad").
 export function aplicarNivel(documentos: DocumentoExpediente[]): DocumentoExpediente[] {
   const nivel = nivelDe(documentos);
   return documentos.map((d) => {
     const p = posicionEnSecuencia(d.nombre);
-    return p === 1 || p === 2 ? { ...d, nombre: nombreSecuencia(p, nivel) } : d;
+    return p >= 0 && p <= 2 && d.nombre !== nombreSecuencia(p, nivel) ? { ...d, nombre: nombreSecuencia(p, nivel) } : d;
   });
 }
 
@@ -98,7 +101,8 @@ export function posicionEnSecuencia(nombre: string): number {
   if (DIPLOMA.test(n)) return 1;
   if (ACTA.test(n)) return 2;
   if (/^icfes$/i.test(n)) return 3;
-  return /^documento de identidad$/i.test(n) ? 0 : -1;
+  // "Documento de identidad" es como se llamaba antes en la app.
+  return /^(documento de identidad|copia de la c[eé]dula de ciudadan[ií]a)$/i.test(n) ? 0 : -1;
 }
 
 // Los documentos de la secuencia que no tiene el expediente.
@@ -597,7 +601,7 @@ export function filaDictada(d: Expediente, caja: CajaDictado, enBase?: Expedient
     clasificacionCaja,
     revisado: true,
     observaciones: observacionFaltantes(d.documentos, base.observaciones),
-    documentos: documentosDictados(d.documentos, base.documentos, catalogo),
+    documentos: documentosDictados(aplicarNivel(d.documentos), base.documentos, catalogo),
   };
 }
 
