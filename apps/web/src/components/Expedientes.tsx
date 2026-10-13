@@ -13,6 +13,7 @@ import {
   textoCuadre,
   documentoPorPagina,
   faltantes,
+  filasParaExportar,
   hastaDocumento,
   interpretarDictado,
   nombreGrupo,
@@ -100,7 +101,7 @@ export function Expedientes({ cedula, nombre, idPublico, cajas }: Props) {
 
   return (
     <div className="expedientes">
-    <ExportarMios nombre={nombre} cajas={ordenadas} />
+    <ExportarMios nombre={nombre} cajas={ordenadas} dictados={todos} catalogo={catalogo} />
     <section className="card tabla-card">
       <div className="card-head">
         <h2>Expedientes por caja</h2>
@@ -149,10 +150,11 @@ export function Expedientes({ cedula, nombre, idPublico, cajas }: Props) {
 }
 
 // Exporta en formato RegistroDoc lo que Hernando ha actualizado en la base
-// de una vigencia (lo que modifico y lo que esta en sus cajas), para
-// subirlo a la base de datos oficial. Si ese archivo se vuelve a importar,
-// no se duplica nada y queda la version mas reciente.
-function ExportarMios({ nombre, cajas }: { nombre: string; cajas: Caja[] }) {
+// de una vigencia (lo que modifico y lo que esta en sus cajas, con los
+// documentos y folios que dicto), para subirlo a la base de datos oficial.
+// Si ese archivo se vuelve a importar, no se duplica nada y queda la
+// version mas reciente.
+function ExportarMios({ nombre, cajas, dictados, catalogo }: { nombre: string; cajas: Caja[]; dictados: Expediente[]; catalogo: string[] }) {
   const vigencias = [...new Set(cajas.map((c) => c.anioDocumentos).filter((a): a is number => a !== null))].sort((a, b) => b - a);
   const [vigencia, setVigencia] = useState<number | null>(vigencias[0] ?? null);
   const [estado, setEstado] = useState("");
@@ -164,9 +166,9 @@ function ExportarMios({ nombre, cajas }: { nombre: string; cajas: Caja[] }) {
     try {
       const mias = cajas.filter((c) => c.anioDocumentos === vigencia);
       const base = await leerBase(vigencia);
-      const filas = base.filter(
-        (e) => e.actualizadoPor === nombre || mias.some((c) => e.caja === c.numero && e.clasificacionCaja === c.clasificacion),
-      );
+      const deCajas = filasParaExportar(mias, dictados, base, catalogo);
+      const yaEstan = new Set(deCajas.map((e) => e.documento));
+      const filas = [...deCajas, ...base.filter((e) => e.actualizadoPor === nombre && !yaEstan.has(e.documento))];
       if (!filas.length) return setEstado(`No hay expedientes actualizados por ti en ${vigencia}.`);
       const { exportarRegistroDoc } = await import("../lib/exportarRegistroDoc");
       await exportarRegistroDoc(vigencia, filas, `registrodoc-${vigencia}-actualizados-${nombre.split(" ")[0].toLowerCase()}`);
@@ -190,7 +192,8 @@ function ExportarMios({ nombre, cajas }: { nombre: string; cajas: Caja[] }) {
         </div>
       </div>
       <span className="hint">
-        Formato RegistroDoc con lo que modificaste y lo que está en tus cajas de esa vigencia. Si se sube a la base, no se
+        Formato RegistroDoc con lo que modificaste y lo que está en tus cajas de esa vigencia, con los documentos y
+        folios que dictaste. Si se sube a la base, no se
         duplica nada: queda la versión más reciente de cada expediente.
       </span>
       {estado && estado !== "Generando…" && <div className="hint" style={{ marginTop: 6 }}>{estado}</div>}
@@ -554,7 +557,7 @@ function CajaExpedientes({ catalogo, cedula, nombre, idPublico, caja, expediente
       <section className="card tabla-card">
         <div className="card-head">
           <h2>Expedientes de la caja {caja.numero}</h2>
-          <ExportarCaja caja={caja} />
+          <ExportarCaja caja={caja} dictados={expedientes} catalogo={catalogo} />
         </div>
         {expedientes.length > 0 && (
           <div style={{ padding: "0 20px 14px" }}>
@@ -662,21 +665,24 @@ function TablaPorPaginas({ expedientes, confirmarBorrado, onEditar, onBorrar }: 
   );
 }
 
-// Boton para exportar los expedientes de esta caja en formato RegistroDoc.
-function ExportarCaja({ caja }: { caja: Caja }) {
+// Boton para exportar los expedientes de esta caja en formato RegistroDoc:
+// los datos de la base con los documentos y folios dictados. Los dictados
+// que aun no estan enlazados (o no estan en la base) tambien salen.
+function ExportarCaja({ caja, dictados, catalogo }: { caja: Caja; dictados: Expediente[]; catalogo: string[] }) {
   const [estado, setEstado] = useState("");
   if (!caja.anioDocumentos) return null;
   async function exportar() {
     setEstado("…");
     try {
-      const filas = (await leerBase(caja.anioDocumentos!)).filter(
-        (e) => e.caja === caja.numero && e.clasificacionCaja === caja.clasificacion,
-      );
-      if (!filas.length) return setEstado("Aún no hay expedientes de esta caja enlazados en la base.");
+      const base = await leerBase(caja.anioDocumentos!);
+      const filas = filasParaExportar([caja], dictados, base, catalogo);
+      if (!filas.length) return setEstado("Aún no hay expedientes registrados en esta caja.");
       const { exportarRegistroDoc } = await import("../lib/exportarRegistroDoc");
       const clase = caja.clasificacion === "ACTIVA" ? "activa" : "inactiva";
       await exportarRegistroDoc(caja.anioDocumentos!, filas, `registrodoc-${caja.anioDocumentos}-${clase}-caja-${caja.numero}`);
-      setEstado("");
+      const enBase = new Set(base.map((e) => e.documento));
+      const fuera = dictados.filter((d) => !enBase.has(d.documento)).length;
+      setEstado(fuera ? `${fuera} no ${fuera === 1 ? "está" : "están"} en la base: ${fuera === 1 ? "sale" : "salen"} solo con lo dictado.` : "");
     } catch {
       setEstado("No se pudo generar el Excel.");
     }

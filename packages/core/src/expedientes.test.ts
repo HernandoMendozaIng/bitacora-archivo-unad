@@ -2,7 +2,7 @@
 // Se corren con `npm test`.
 
 import { describe, expect, it } from "vitest";
-import { aCatalogo, aplicarNivel, nuevosParaCatalogo, cuadreCarpetas, textoCuadre, documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
+import { documentosDictados, observacionFaltantes, filasParaExportar, aCatalogo, aplicarNivel, nuevosParaCatalogo, cuadreCarpetas, textoCuadre, documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
 
 const nombres = (d: { documentos: { nombre: string }[] }) => d.documentos.map((x) => x.nombre);
 const paginas = (d: { documentos: { nombre: string; paginas: number }[] }) =>
@@ -261,5 +261,66 @@ describe("documentos con 'y' en el nombre", () => {
   it("usa los nombres de la lista que llevan 'y'", () => {
     const d = interpretarDictado("321 Quintero Pedro hasta el ICFES adicional recibo de pago y soportes", ["Recibo de Pago y Soportes de Pago"]);
     expect(nombres(d).slice(4)).toEqual(["Recibo de Pago y Soportes de Pago"]);
+  });
+});
+
+describe("exportar lo dictado", () => {
+  const dictado = {
+    id: "x", cajaId: "c7", cajaNumero: "7", documento: "321", apellidos: "Mendoza Torres", nombres: "Hernando", creadoEn: "",
+    documentos: [
+      { nombre: "Documento de identidad", paginas: 1 },
+      { nombre: "Diploma de bachiller", paginas: 2 },
+      { nombre: "Sisben", paginas: 1 },
+    ],
+  };
+  const caja = { id: "c7", numero: "7", clasificacion: "ACTIVA" };
+
+  it("el folio sale de las paginas y se conservan el nombre y la fecha de la base", () => {
+    const enBase = [{ fecha: "01/02/2021", tipo: "Copia de la cédula de ciudadanía", folio: "1" }];
+    expect(documentosDictados(dictado.documentos, enBase, ["Certificado SISBEN"])).toEqual([
+      { fecha: "01/02/2021", tipo: "Copia de la cédula de ciudadanía", folio: "1" },
+      { fecha: null, tipo: "Diploma de bachiller", folio: "2-3" },
+      { fecha: null, tipo: "Certificado SISBEN", folio: "4" },
+    ]);
+  });
+
+  // En la base todos los expedientes traen la misma plantilla de cinco
+  // documentos; lo que vale es lo que se encontro en la carpeta.
+  it("lo dictado reemplaza la plantilla de la base: no sale lo que no se dicto", () => {
+    const plantilla = ["Copia de la cedula de ciudadania", "Copia diploma de bachiller", "Copia acta de bachiller", "Copia Examen de Estado ICFES", "Recibo de pago"]
+      .map((tipo, i) => ({ fecha: "05/10/2021", tipo, folio: String(i + 1) }));
+    const sinDiploma = [
+      { nombre: "Documento de identidad", paginas: 1 },
+      { nombre: "Acta de bachiller", paginas: 1 },
+      { nombre: "ICFES", paginas: 2 },
+    ];
+    expect(documentosDictados(sinDiploma, plantilla)).toEqual([
+      { fecha: "05/10/2021", tipo: "Copia de la cedula de ciudadania", folio: "1" },
+      { fecha: "05/10/2021", tipo: "Copia acta de bachiller", folio: "2" },
+      { fecha: "05/10/2021", tipo: "Copia Examen de Estado ICFES", folio: "3-4" },
+    ]);
+  });
+
+  it("lo que falta queda en Observaciones, sin borrar ni repetir lo que ya decia", () => {
+    const docs = [{ nombre: "Documento de identidad", paginas: 1 }, { nombre: "ICFES", paginas: 1 }];
+    expect(observacionFaltantes(docs)).toBe("Falta documento Diploma de bachiller; Falta documento Acta de bachiller");
+    expect(observacionFaltantes(docs, "Carpeta rota; Falta documento Diploma de bachiller")).toBe(
+      "Carpeta rota; Falta documento Diploma de bachiller; Falta documento Acta de bachiller",
+    );
+    expect(observacionFaltantes([...docs, { nombre: "Diploma de bachiller", paginas: 1 }, { nombre: "Acta de bachiller", paginas: 1 }])).toBeNull();
+  });
+
+  it("salen los dictados aunque no esten enlazados ni en la base", () => {
+    const enBase = {
+      documento: "999", nombre: "ANA", apellido1: "RUIZ", apellido2: "", programa: "P", periodoIngreso: null, estado: "ACTIVO",
+      observaciones: null, tipoSoporte: null, deposito: null, estante: null, cara: null, bandeja: null, caja: "7", carpeta: null,
+      documentos: [], revisado: true, cajaOrigen: "40", unido: false, actualizadoEn: null, actualizadoPor: null,
+      clasificacionCaja: "ACTIVA" as const,
+    };
+    const filas = filasParaExportar([caja], [dictado], [enBase]);
+    expect(filas.map((f) => f.documento)).toEqual(["999", "321"]);
+    expect(filas[1]).toMatchObject({ apellido1: "MENDOZA", apellido2: "TORRES", nombre: "HERNANDO", caja: "7", revisado: true });
+    expect(filas[1].observaciones).toBe("Falta documento Acta de bachiller; Falta documento ICFES");
+    expect(filas[1].documentos).toHaveLength(3);
   });
 });

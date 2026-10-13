@@ -1,5 +1,6 @@
 import { paraBuscar, sinTildes } from "./texto";
-import { compararDocumento } from "./registro";
+import { SIN_CAJA, compararDocumento } from "./registro";
+import type { DocumentoRegistro, ExpedienteBase } from "./registro";
 // Expedientes que Hernando dicta por voz mientras revisa cada caja, para
 // despues pasarlos con calma a la base de datos oficial en Excel.
 //
@@ -504,4 +505,119 @@ function partirNombre(texto: string): { apellidos: string; nombres: string } {
   if (palabras.length <= 1) return { apellidos: titulo(limpio), nombres: "" };
   const corte = palabras.length === 2 ? 1 : 2;
   return { apellidos: titulo(palabras.slice(0, corte).join(" ")), nombres: titulo(palabras.slice(corte).join(" ")) };
+}
+
+// ---------- Exportacion a RegistroDoc ----------
+
+// El lugar en la secuencia de un tipo documental de la base ("Copia de la
+// cedula de ciudadania" es el documento de identidad), o -1 si es otro.
+function posicionDeTipo(tipo: string): number {
+  const t = paraBuscar(tipo);
+  if (/cedula|tarjeta de identidad|documento de identidad/.test(t)) return 0;
+  if (/\bdiploma\b/.test(t)) return 1;
+  if (/\bacta de (grado|bachiller|pregrado)/.test(t)) return 2;
+  return /icfes|examen de estado|saber 11|saber once/.test(t) ? 3 : -1;
+}
+
+// Los documentos dictados como van en el RegistroDoc: el folio sale de las
+// paginas ("2-3") y, si la base ya tenia ese documento, se conservan su
+// nombre de la lista y su fecha. Lo que no estaba en la base toma el nombre
+// de la lista si hay uno solo que le corresponda.
+export function documentosDictados(
+  dictados: DocumentoExpediente[],
+  enBase: DocumentoRegistro[] = [],
+  catalogo: string[] = [],
+): DocumentoRegistro[] {
+  const libres = [...enBase];
+  return paginar(dictados).map((d) => {
+    const posicion = posicionEnSecuencia(d.nombre);
+    const pregrado = /pregrado/i.test(d.nombre);
+    const i = libres.findIndex((b) =>
+      posicion >= 0
+        ? posicionDeTipo(b.tipo) === posicion && (posicion === 0 || posicion === 3 || /pregrado/i.test(b.tipo) === pregrado)
+        : paraBuscar(b.tipo) === paraBuscar(aCatalogo(d.nombre, catalogo)),
+    );
+    const previo = i >= 0 ? libres.splice(i, 1)[0] : undefined;
+    return {
+      fecha: previo?.fecha ?? null,
+      tipo: previo?.tipo ?? aCatalogo(d.nombre, catalogo),
+      folio: d.desde === d.hasta ? String(d.desde) : `${d.desde}-${d.hasta}`,
+    };
+  });
+}
+
+// Lo minimo de la caja para ubicar en ella un expediente dictado.
+type CajaDictado = { numero: string; clasificacion: string | null };
+
+// Lo que va en Observaciones por los documentos de la secuencia que no
+// estan en la carpeta: "Falta documento Diploma de bachiller". Se suma a lo
+// que ya decia la observacion, sin repetirlo.
+export function observacionFaltantes(documentos: DocumentoExpediente[], previa: string | null = null): string | null {
+  const partes = (previa ?? "").split(";").map((p) => p.trim()).filter(Boolean);
+  for (const nombre of faltantes(documentos)) {
+    const nota = `Falta documento ${nombre}`;
+    if (!partes.some((p) => paraBuscar(p) === paraBuscar(nota))) partes.push(nota);
+  }
+  return partes.join("; ") || null;
+}
+
+// La fila de RegistroDoc de un expediente dictado: los datos de la base (si
+// esta) con la caja donde quedo y los documentos y folios que se dictaron;
+// lo que falta queda en Observaciones. Si no esta en la base, la fila sale
+// solo con lo dictado.
+export function filaDictada(d: Expediente, caja: CajaDictado, enBase?: ExpedienteBase, catalogo: string[] = []): ExpedienteBase {
+  const clasificacionCaja = caja.clasificacion === "ACTIVA" || caja.clasificacion === "INACTIVA" ? caja.clasificacion : null;
+  const [apellido1 = "", ...otros] = d.apellidos.trim().split(/\s+/);
+  const base: ExpedienteBase = enBase ?? {
+    documento: d.documento,
+    nombre: d.nombres.toUpperCase(),
+    apellido1: apellido1.toUpperCase(),
+    apellido2: otros.join(" ").toUpperCase(),
+    programa: null,
+    periodoIngreso: null,
+    estado: null,
+    observaciones: null,
+    tipoSoporte: null,
+    deposito: null,
+    estante: null,
+    cara: null,
+    bandeja: null,
+    caja: null,
+    carpeta: null,
+    documentos: [],
+    revisado: false,
+    cajaOrigen: SIN_CAJA,
+    unido: false,
+    actualizadoEn: null,
+    actualizadoPor: null,
+  };
+  return {
+    ...base,
+    caja: caja.numero,
+    clasificacionCaja,
+    revisado: true,
+    observaciones: observacionFaltantes(d.documentos, base.observaciones),
+    documentos: documentosDictados(d.documentos, base.documentos, catalogo),
+  };
+}
+
+// Lo que se exporta de unas cajas: sus expedientes dictados (con los
+// documentos y folios dictados) y, ademas, los que la base ya tiene
+// anotados en esas cajas aunque no se hayan dictado aqui.
+export function filasParaExportar(
+  cajas: (CajaDictado & { id?: string })[],
+  dictados: Expediente[],
+  base: ExpedienteBase[],
+  catalogo: string[] = [],
+): ExpedienteBase[] {
+  const porDocumento = new Map(base.map((e) => [e.documento, e]));
+  const filas = new Map<string, ExpedienteBase>();
+  for (const e of base) {
+    if (cajas.some((c) => e.caja === c.numero && e.clasificacionCaja === c.clasificacion)) filas.set(e.documento, e);
+  }
+  for (const d of dictados) {
+    const caja = cajas.find((c) => c.id === d.cajaId);
+    if (caja) filas.set(d.documento, filaDictada(d, caja, porDocumento.get(d.documento), catalogo));
+  }
+  return [...filas.values()];
 }
