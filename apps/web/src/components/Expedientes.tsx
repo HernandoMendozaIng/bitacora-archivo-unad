@@ -172,8 +172,8 @@ function ExportarMios({ nombre, cajas, dictados, catalogo }: { nombre: string; c
       const yaEstan = new Set(deCajas.map((e) => e.documento));
       const filas = [...deCajas, ...base.filter((e) => e.actualizadoPor === nombre && !yaEstan.has(e.documento))];
       if (!filas.length) return setEstado(`No hay expedientes actualizados por ti en ${vigencia}.`);
-      const { exportarRegistroDoc } = await import("../lib/exportarRegistroDoc");
-      await exportarRegistroDoc(vigencia, filas, `registrodoc-${vigencia}-actualizados-${nombre.split(" ")[0].toLowerCase()}`);
+      const { exportarRegistroDoc, RELLENO_HERNANDO } = await import("../lib/exportarRegistroDoc");
+      await exportarRegistroDoc(vigencia, filas, `registrodoc-${vigencia}-actualizados-${nombre.split(" ")[0].toLowerCase()}`, undefined, RELLENO_HERNANDO);
       setEstado(`Listo: ${filas.length} expedientes.`);
     } catch {
       setEstado("No se pudo generar el Excel. Revisa tu conexión.");
@@ -679,9 +679,9 @@ function ExportarCaja({ caja, dictados, catalogo }: { caja: Caja; dictados: Expe
       const base = await leerBase(caja.anioDocumentos!);
       const filas = filasParaExportar([caja], dictados, base, catalogo);
       if (!filas.length) return setEstado("Aún no hay expedientes registrados en esta caja.");
-      const { exportarRegistroDoc } = await import("../lib/exportarRegistroDoc");
+      const { exportarRegistroDoc, RELLENO_HERNANDO } = await import("../lib/exportarRegistroDoc");
       const clase = caja.clasificacion === "ACTIVA" ? "activa" : "inactiva";
-      await exportarRegistroDoc(caja.anioDocumentos!, filas, `registrodoc-${caja.anioDocumentos}-${clase}-caja-${caja.numero}`);
+      await exportarRegistroDoc(caja.anioDocumentos!, filas, `registrodoc-${caja.anioDocumentos}-${clase}-caja-${caja.numero}`, undefined, RELLENO_HERNANDO);
       const enBase = new Set(base.map((e) => e.documento));
       const fuera = dictados.filter((d) => !enBase.has(d.documento)).length;
       setEstado(fuera ? `${fuera} no ${fuera === 1 ? "está" : "están"} en la base: ${fuera === 1 ? "sale" : "salen"} solo con lo dictado.` : "");

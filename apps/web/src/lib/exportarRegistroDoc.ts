@@ -7,6 +7,11 @@ import { CAMPOS_CONTROL, CAMPOS_REGISTRO, aControl, compararDocumento } from "@b
 // encabezados (los 15 fijos y "Fecha doc N / Documento N / Folio doc N") y
 // los expedientes desde la fila 4. Los revisados van con relleno amarillo,
 // como en el original. ExcelJS se carga solo al exportar.
+
+// Relleno de lo que exporta Hernando desde Expedientes: el "Azul oscuro,
+// Texto 2, Claro 80%" de la paleta de Excel.
+export const RELLENO_HERNANDO = "FFC5D9F1";
+
 export async function exportarRegistroDoc(
   vigencia: number,
   expedientes: ExpedienteBase[],
@@ -14,6 +19,8 @@ export async function exportarRegistroDoc(
   // Color de cada monitor: lo que organizo sale con su color en vez del
   // amarillo.
   colores: Map<string, string> = new Map(),
+  // Relleno de los revisados que no tienen color de monitor.
+  relleno = "FFFFFF00",
 ) {
   const { default: ExcelJS } = await import("exceljs");
   const libro = new ExcelJS.Workbook();
@@ -43,7 +50,7 @@ export async function exportarRegistroDoc(
     const fila = hoja.addRow(valores);
     if (e.revisado) {
       const color = e.organizadoPor ? colores.get(e.organizadoPor) : undefined;
-      const argb = color ? `FF${color.replace("#", "").toUpperCase()}` : "FFFFFF00";
+      const argb = color ? `FF${color.replace("#", "").toUpperCase()}` : relleno;
       for (let c = 1; c <= fijas + e.documentos.length * 3; c++) {
         fila.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb } };
       }
