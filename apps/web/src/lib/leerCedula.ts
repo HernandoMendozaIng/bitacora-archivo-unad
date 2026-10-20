@@ -1,4 +1,4 @@
-import { leerCodigoCedula, leerFrenteCedula, votarLecturas, type DatosCedula } from "@bitacora/core";
+import { corregirNombre, leerCodigoCedula, leerFrenteCedula, nombrePropio, tramoDeNombre, votarLecturas, type DatosCedula } from "@bitacora/core";
 import type { Scheduler } from "tesseract.js";
 
 // Lee una foto de la cedula por cualquiera de sus caras: el reverso por el
@@ -62,17 +62,55 @@ function lienzo(fuente: CanvasImageSource, ancho: number, alto: number, grados: 
   g.translate(c.width / 2, c.height / 2);
   g.rotate((grados * Math.PI) / 180);
   g.drawImage(fuente, -w / 2, -h / 2, w, h);
-  if (umbral) {
-    const datos = g.getImageData(0, 0, c.width, c.height);
-    const p = datos.data;
-    for (let i = 0; i < p.length; i += 4) {
-      const v = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2] < umbral ? 0 : 255;
-      p[i] = p[i + 1] = p[i + 2] = v;
-    }
-    g.putImageData(datos, 0, 0);
-  }
+  if (umbral) umbralizar(c, umbral);
   return c;
 }
+
+function umbralizar(c: HTMLCanvasElement, umbral: number) {
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  const datos = g.getImageData(0, 0, c.width, c.height);
+  const p = datos.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const v = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2] < umbral ? 0 : 255;
+    p[i] = p[i + 1] = p[i + 2] = v;
+  }
+  g.putImageData(datos, 0, 0);
+}
+
+type Renglon = { texto: string; caja: { x0: number; y0: number; x1: number; y1: number } };
+
+const NUMERO = /\d{1,3}(?:[.,:;' ]?\d{3}){2,3}/;
+
+// La zona de los nombres: desde debajo del renglon de los apellidos hasta
+// unas tres alturas de letra mas abajo, desde el mismo margen izquierdo. La
+// corto de la imagen a mas resolucion (`f` pasa de la caja de la pasada a
+// esa imagen), aumentada para que la letra mida unos 60 px y limpiada con
+// `umbral`.
+function recorteNombres(imagen: HTMLCanvasElement, caja: Renglon["caja"], f: number, umbral: number): HTMLCanvasElement | null {
+  const alto = (caja.y1 - caja.y0) * f;
+  if (alto < 6) return null;
+  const izquierda = caja.x0 * f;
+  const x0 = Math.max(0, izquierda - alto * 0.5);
+  const x1 = Math.min(imagen.width, izquierda + Math.max((caja.x1 - caja.x0) * f * 1.6, alto * 14));
+  const y0 = Math.min(imagen.height, caja.y1 * f + alto * 0.25);
+  const y1 = Math.min(imagen.height, caja.y1 * f + alto * 3.2);
+  if (x1 - x0 < 10 || y1 - y0 < 10) return null;
+  const z = Math.min(3, 60 / alto);
+  const c = document.createElement("canvas");
+  c.width = Math.round((x1 - x0) * z);
+  c.height = Math.round((y1 - y0) * z);
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(imagen, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
+  if (umbral) umbralizar(c, umbral);
+  return c;
+}
+
+// Limpiezas de los recortes de los nombres: gris sin tocar y varios
+// umbrales. Los recortes son pequeños y se leen rapido, asi que caben
+// muchos en el tiempo; cada uno deja distinto ruido de la firma.
+const UMBRALES_NOMBRES = [125, 0, 110, 140, 95, 160];
 
 const ROTULOS = /COLOMBIA|REP[UÚ]BLICA|C[EÉ]DULA|CIUDADAN|IDENTIFICACI|APELLIDOS|NOMBRES/;
 
@@ -105,10 +143,18 @@ export async function leerCedula(fuente: CanvasImageSource, ancho: number, alto:
   }
 
   const lecturas: DatosCedula[] = [];
+  const conRenglones: { ancho: number; renglones: Renglon[] }[] = [];
+  const agregar = (d: DatosCedula) =>
+    lecturas.push({ ...d, apellidos: corregirNombre(d.apellidos, "apellidos"), nombres: corregirNombre(d.nombres, "nombres") });
   const leerTexto = async (grados: number, maximo: number, umbral = 0) => {
-    const { data } = await ocr.addJob("recognize", lienzo(fuente, ancho, alto, grados, maximo, umbral));
+    const imagen = lienzo(fuente, ancho, alto, grados, maximo, umbral);
+    const { data } = await ocr.addJob("recognize", imagen, {}, { blocks: true });
     const datos = leerFrenteCedula(data.text);
-    if (datos) lecturas.push(datos);
+    if (datos) {
+      agregar(datos);
+      const renglones = (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines)).map((l) => ({ texto: l.text, caja: l.bbox }));
+      conRenglones.push({ ancho: imagen.width, renglones });
+    }
     return ROTULOS.test(data.text);
   };
 
@@ -124,6 +170,37 @@ export async function leerCedula(fuente: CanvasImageSource, ancho: number, alto:
       // Si dos pasadas ya coinciden en todo, no hace falta seguir.
       const votos = votarLecturas(lecturas);
       if (votos?.nombres && lecturas.filter((l) => l.documento === votos.documento && l.apellidos === votos.apellidos && l.nombres === votos.nombres).length >= 2) break;
+    }
+  }
+  // Los nombres van debajo de los apellidos, justo donde pasa la firma, y
+  // el OCR de la cedula entera a veces ni los devuelve. Los leo aparte en
+  // recortes de esa zona, a mas resolucion y con varias limpiezas: cada una
+  // deja distinto ruido de la firma y el consenso lo descarta.
+  const base = votarLecturas(lecturas);
+  if (giro !== null && base) {
+    const grande = lienzo(fuente, ancho, alto, giro, 3200);
+    const anclas = conRenglones
+      .map(({ ancho: w, renglones }) => {
+        const conNumero = renglones.findIndex((r) => NUMERO.test(r.texto));
+        const apellidos = conNumero >= 0 ? renglones.slice(conNumero + 1).find((r) => tramoDeNombre(r.texto)) : undefined;
+        return apellidos && { caja: apellidos.caja, f: grande.width / w };
+      })
+      .filter((a) => !!a)
+      .slice(0, 2);
+    // De a dos (uno por lector), alternando las anclas, hasta el limite de
+    // tiempo; la primera tanda se lee siempre.
+    const recortes = UMBRALES_NOMBRES.flatMap((u) => anclas.map((a) => () => recorteNombres(grande, a.caja, a.f, u)));
+    for (let i = 0; i < recortes.length; i += 2) {
+      if (i > 0 && Date.now() > limite) break;
+      const leidos = await Promise.all(
+        recortes.slice(i, i + 2).map(async (hacer) => {
+          const r = hacer();
+          if (!r) return "";
+          const { data } = await ocr.addJob("recognize", r);
+          return data.text.split("\n").map(tramoDeNombre).reduce((a, b) => (b.length > a.length ? b : a), "");
+        }),
+      );
+      for (const n of leidos) if (n) agregar({ ...base, nombres: nombrePropio(n) });
     }
   }
   const datos = votarLecturas(lecturas);

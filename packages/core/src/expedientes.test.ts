@@ -2,7 +2,7 @@
 // Se corren con `npm test`.
 
 import { describe, expect, it } from "vitest";
-import { dictadoDeCedula, leerCodigoCedula, leerFrenteCedula, votarLecturas, documentosDictados, observacionFaltantes, filasParaExportar, aCatalogo, aplicarNivel, nuevosParaCatalogo, cuadreCarpetas, textoCuadre, documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
+import { corregirNombre, dictadoDeCedula, leerCodigoCedula, leerFrenteCedula, votarLecturas, documentosDictados, observacionFaltantes, filasParaExportar, aCatalogo, aplicarNivel, nuevosParaCatalogo, cuadreCarpetas, textoCuadre, documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
 
 const nombres = (d: { documentos: { nombre: string }[] }) => d.documentos.map((x) => x.nombre);
 const paginas = (d: { documentos: { nombre: string; paginas: number }[] }) =>
@@ -411,14 +411,49 @@ RAM ENTO, 04-AGO-2001 |`;
 });
 
 describe("votarLecturas", () => {
-  it("gana lo que mas se repite y, si empata, lo mas largo", () => {
+  it("el numero que mas se repite y el nombre que mas se parece a los demas", () => {
     const lecturas = [
       { documento: "1074863259", apellidos: "Fernandez Montaño", nombres: "Eidy Caro" },
       { documento: "107486325", apellidos: "Fernandez Montaño", nombres: "Lleidy Carolina" },
       { documento: "1074863259", apellidos: "Fernandez Montaño", nombres: "Dos" },
       { documento: "1074863259", apellidos: "", nombres: "Leidy Carolin" },
     ];
-    expect(votarLecturas(lecturas)).toEqual({ documento: "1074863259", apellidos: "Fernandez Montaño", nombres: "Lleidy Carolina" });
+    // "Leidy Carolin" es la que mas se parece a las otras tres.
+    expect(votarLecturas(lecturas)).toEqual({ documento: "1074863259", apellidos: "Fernandez Montaño", nombres: "Leidy Carolin" });
     expect(votarLecturas([])).toBeNull();
+  });
+
+  it("prefiere la lectura de nombres conocidos, pero no una incompleta", () => {
+    const base = { documento: "1074863259", apellidos: "Fernandez Montaño" };
+    const conError = [
+      { ...base, nombres: "Maria Eernanda" },
+      { ...base, nombres: "Maria Eernanda" },
+      { ...base, nombres: "Maria Fernanda" },
+    ];
+    expect(votarLecturas(conError)?.nombres).toBe("Maria Fernanda");
+    const incompleta = [
+      { ...base, nombres: "Lleidy Carolina" },
+      { ...base, nombres: "Keidy Carolina" },
+      { ...base, nombres: "Carolina" },
+    ];
+    expect(votarLecturas(incompleta)?.nombres).not.toBe("Carolina");
+  });
+});
+
+describe("corregirNombre", () => {
+  it("corrige letras mal leidas con la lista de nombres y apellidos comunes", () => {
+    expect(corregirNombre("Leidy Carolin", "nombres")).toBe("Leidy Carolina");
+    expect(corregirNombre("Yurans", "nombres")).toBe("Yuranis");
+    expect(corregirNombre("Fernandez Montano", "apellidos")).toBe("Fernandez Montaño");
+    expect(corregirNombre("RODRIGUEZ DE LA HOZ", "apellidos")).toBe("Rodriguez de la Hoz");
+  });
+
+  it("separa dos nombres pegados", () => {
+    expect(corregirNombre("Kevindavid", "nombres")).toBe("Kevin David");
+  });
+
+  it("deja como se leyo lo que no se parece a nada de la lista", () => {
+    expect(corregirNombre("Dayfenix", "nombres")).toBe("Dayfenix");
+    expect(corregirNombre("Zabaleta Ñustes", "apellidos")).toBe("Zabaleta Ñustes");
   });
 });

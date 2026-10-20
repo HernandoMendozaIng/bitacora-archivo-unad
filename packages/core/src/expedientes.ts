@@ -1,4 +1,5 @@
 import { paraBuscar, sinTildes } from "./texto";
+import { APELLIDOS_COMUNES, NOMBRES_COMUNES } from "./nombresComunes";
 import { SIN_CAJA, compararDocumento } from "./registro";
 import type { DocumentoRegistro, ExpedienteBase } from "./registro";
 // Expedientes que Hernando dicta por voz mientras revisa cada caja, para
@@ -560,7 +561,12 @@ function palabraDeNombre(palabra: string): boolean {
   return palabra.length >= 3 && !/^(.)\1+$/.test(palabra) && !esRotulo(palabra);
 }
 
-function tramoDeNombre(renglon: string): string {
+// "FERNANDEZ MONTAÑO" -> "Fernandez Montaño".
+export function nombrePropio(texto: string): string {
+  return titulo(texto.toLowerCase());
+}
+
+export function tramoDeNombre(renglon: string): string {
   let mejor = "";
   for (const m of renglon.matchAll(/[A-ZÑÁÉÍÓÚÜ]+(?:\s+[A-ZÑÁÉÍÓÚÜ]+)*/g)) {
     const tramos: string[][] = [[]];
@@ -615,11 +621,13 @@ export function leerFrenteCedula(texto: string): DatosCedula | null {
   return { documento, apellidos: formato(apellidos), nombres: formato(nombres) };
 }
 
-// Varias lecturas OCR de la misma foto: en cada campo gana el valor que mas
-// se repite y, si empatan, el de mas letras (el ruido suele ser corto).
+// Varias lecturas OCR de la misma foto. El numero: el que mas se repite.
+// Apellidos y nombres: la lectura que mas se parece a todas las demas (las
+// lecturas con ruido distinto se cancelan entre si), y si empatan la que
+// mas se repite y despues la mas larga.
 export function votarLecturas(lecturas: DatosCedula[]): DatosCedula | null {
   if (!lecturas.length) return null;
-  const ganador = (valores: string[]) => {
+  const masRepetido = (valores: string[]) => {
     const cuenta = new Map<string, number>();
     for (const v of valores) if (v) cuenta.set(v, (cuenta.get(v) ?? 0) + 1);
     let mejor = "";
@@ -629,11 +637,96 @@ export function votarLecturas(lecturas: DatosCedula[]): DatosCedula | null {
     }
     return mejor;
   };
-  return {
-    documento: ganador(lecturas.map((l) => l.documento)),
-    apellidos: ganador(lecturas.map((l) => l.apellidos)),
-    nombres: ganador(lecturas.map((l) => l.nombres)),
+  // Si alguna lectura es toda de nombres conocidos, elijo entre esas: una
+  // lectura limpia gana aunque el mismo error se repita en otras.
+  const consenso = (valores: string[], tipo: "nombres" | "apellidos") => {
+    const llenos = valores.filter(Boolean);
+    // Solo cuentan las conocidas con tantas palabras como suelen traer las
+    // lecturas: "Carolina" sola no le gana a "Keidy Carolina".
+    const palabras = (v: string) => v.split(/\s+/).length;
+    const cuantas = new Map<number, number>();
+    for (const v of llenos) cuantas.set(palabras(v), (cuantas.get(palabras(v)) ?? 0) + 1);
+    const usual = [...cuantas].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? 0;
+    const conocidas = llenos.filter((v) => palabras(v) >= usual && sonConocidas(v, tipo));
+    let mejor = "";
+    let mejorSuma = Infinity;
+    for (const v of conocidas.length ? conocidas : llenos) {
+      const suma = llenos.reduce((t, o) => t + distancia(v.toUpperCase(), o.toUpperCase()), 0);
+      const empate = suma === mejorSuma && (llenos.filter((o) => o === v).length > llenos.filter((o) => o === mejor).length || v.length > mejor.length);
+      if (suma < mejorSuma || empate) {
+        mejor = v;
+        mejorSuma = suma;
+      }
+    }
+    return mejor;
   };
+  return {
+    documento: masRepetido(lecturas.map((l) => l.documento)),
+    apellidos: consenso(lecturas.map((l) => l.apellidos), "apellidos"),
+    nombres: consenso(lecturas.map((l) => l.nombres), "nombres"),
+  };
+}
+
+// Corrige con la lista de nombres y apellidos comunes las letras que el OCR
+// leyo mal: cada palabra que no esta en la lista pasa a la mas parecida si
+// la diferencia es de una letra (dos en palabras largas) y no hay otra igual
+// de cerca. Tambien separa dos palabras que salieron pegadas
+// ("KEVINDAVID"). Lo que no se parece a nada de la lista queda como se leyo.
+const LISTAS = {
+  nombres: new Set(NOMBRES_COMUNES.split(/\s+/).filter(Boolean)),
+  apellidos: new Set(APELLIDOS_COMUNES.split(/\s+/).filter(Boolean)),
+};
+
+function sonConocidas(texto: string, tipo: "nombres" | "apellidos"): boolean {
+  return texto
+    .toUpperCase()
+    .split(/\s+/)
+    .every((p) => CONECTORES.has(p) || LISTAS[tipo].has(sinTildes(p.replace(/Ñ/g, "\u0000")).replace(/\u0000/g, "Ñ")));
+}
+
+function masParecida(palabra: string, lista: Set<string>): string | null {
+  if (lista.has(palabra)) return palabra;
+  const tope = palabra.length >= 7 ? 2 : palabra.length >= 4 ? 1 : 0;
+  let mejor: string | null = null;
+  let mejorD = tope + 1;
+  let unica = true;
+  for (const candidata of lista) {
+    if (Math.abs(candidata.length - palabra.length) > tope) continue;
+    const d = distancia(palabra, candidata);
+    if (d < mejorD) {
+      mejor = candidata;
+      mejorD = d;
+      unica = true;
+    } else if (d === mejorD) unica = false;
+  }
+  return mejor && unica ? mejor : null;
+}
+
+export function corregirNombre(texto: string, tipo: "nombres" | "apellidos"): string {
+  const lista = LISTAS[tipo];
+  const palabras = texto.toUpperCase().split(/\s+/).filter(Boolean);
+  const salida: string[] = [];
+  for (const p of palabras) {
+    const plana = sinTildes(p.replace(/Ñ/g, "\u0000")).replace(/\u0000/g, "Ñ");
+    if (CONECTORES.has(plana) || plana.length < 3) {
+      salida.push(plana);
+      continue;
+    }
+    const directa = masParecida(plana, lista);
+    if (directa) {
+      salida.push(directa);
+      continue;
+    }
+    // Dos palabras pegadas: las dos mitades tienen que parecerse a la lista.
+    let partida: string[] | null = null;
+    for (let i = 3; i <= plana.length - 3 && !partida; i++) {
+      const a = masParecida(plana.slice(0, i), lista);
+      const b = masParecida(plana.slice(i), lista);
+      if (a && b) partida = [a, b];
+    }
+    salida.push(...(partida ?? [plana]));
+  }
+  return nombrePropio(salida.join(" "));
 }
 
 // Lo escaneado entra al cuadro del dictado como si se hubiera dicho, con la
