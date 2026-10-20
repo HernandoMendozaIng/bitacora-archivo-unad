@@ -2,7 +2,7 @@
 // Se corren con `npm test`.
 
 import { describe, expect, it } from "vitest";
-import { documentosDictados, observacionFaltantes, filasParaExportar, aCatalogo, aplicarNivel, nuevosParaCatalogo, cuadreCarpetas, textoCuadre, documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
+import { dictadoDeCedula, leerCodigoCedula, documentosDictados, observacionFaltantes, filasParaExportar, aCatalogo, aplicarNivel, nuevosParaCatalogo, cuadreCarpetas, textoCuadre, documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
 
 const nombres = (d: { documentos: { nombre: string }[] }) => d.documentos.map((x) => x.nombre);
 const paginas = (d: { documentos: { nombre: string; paginas: number }[] }) =>
@@ -330,5 +330,40 @@ describe("exportar lo dictado", () => {
     expect(filas[1]).toMatchObject({ apellido1: "MENDOZA", apellido2: "TORRES", nombre: "HERNANDO", caja: "7", revisado: true });
     expect(filas[1].observaciones).toBe("Falta documento Acta de bachiller; Falta documento ICFES");
     expect(filas[1].documentos).toHaveLength(3);
+  });
+});
+
+describe("leerCodigoCedula", () => {
+  // Arma los bytes del PDF417 como vienen en la cedula: campos en posiciones
+  // fijas, rellenos con ceros (byte 0) al final.
+  function codigo(campos: Record<number, string>, largo = 531): Uint8Array {
+    const bytes = new Uint8Array(largo);
+    for (const [desde, texto] of Object.entries(campos)) {
+      [...texto].forEach((c, i) => (bytes[Number(desde) + i] = c.charCodeAt(0)));
+    }
+    return bytes;
+  }
+
+  it("saca documento, apellidos y nombres de sus posiciones", () => {
+    const bytes = codigo({ 40: "16000111", 48: "0052000111", 58: "MARTINEZ", 81: "MARIN", 104: "MARIA", 127: "GABRIELA", 151: "F" });
+    expect(leerCodigoCedula(bytes)).toEqual({ documento: "52000111", apellidos: "Martinez Marin", nombres: "Maria Gabriela" });
+  });
+
+  it("sin segundo nombre ni segundo apellido, y con Ñ", () => {
+    const bytes = codigo({ 48: "1150000123", 58: "MUÑOZ", 104: "DAYFENIX" });
+    expect(leerCodigoCedula(bytes)).toEqual({ documento: "1150000123", apellidos: "Muñoz", nombres: "Dayfenix" });
+  });
+
+  it("si no es el codigo de una cedula no devuelve nada", () => {
+    expect(leerCodigoCedula(new Uint8Array(40))).toBeNull();
+    expect(leerCodigoCedula(codigo({ 48: "ABC", 58: "PEREZ" }))).toBeNull();
+    expect(leerCodigoCedula(codigo({ 48: "1096372845" }))).toBeNull();
+  });
+
+  it("lo escaneado se reparte igual en el dictado, aunque despues se dicten los documentos", () => {
+    const datos = { documento: "1096372845", apellidos: "Barrios", nombres: "Ana María" };
+    const d = interpretarDictado(`${dictadoDeCedula(datos)} hasta el ICFES, falta diploma`);
+    expect([d.documento, d.apellidos, d.nombres]).toEqual(["1096372845", "Barrios", "Ana María"]);
+    expect(faltantes(d.documentos)).toEqual(["Diploma de bachiller"]);
   });
 });

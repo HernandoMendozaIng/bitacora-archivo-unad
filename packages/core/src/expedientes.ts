@@ -494,6 +494,42 @@ export function interpretarDictado(dictado: string, catalogo: string[] = []): Di
   return { documento, apellidos, nombres, documentos: aplicarNivel(ordenarDocumentos(documentos)) };
 }
 
+// ---------- Codigo de barras de la cedula ----------
+
+export interface DatosCedula {
+  documento: string;
+  apellidos: string;
+  nombres: string;
+}
+
+// El PDF417 del reverso de la cedula amarilla (y de la tarjeta de
+// identidad) guarda cada dato en posiciones fijas, rellenas con ceros al
+// final y el numero con ceros a la izquierda. La cedula digital trae un QR
+// cifrado: esa no se puede leer.
+const CAMPOS_CEDULA = { documento: [48, 58], apellido1: [58, 81], apellido2: [81, 104], nombre1: [104, 127], nombre2: [127, 150] };
+
+export function leerCodigoCedula(bytes: Uint8Array): DatosCedula | null {
+  if (bytes.length < 150) return null;
+  const latin = new TextDecoder("latin1");
+  const campo = ([desde, hasta]: number[]) =>
+    latin.decode(bytes.slice(desde, hasta)).replace(/[^A-Za-zÑñÁÉÍÓÚÜáéíóúü0-9]+/g, " ").trim().toLowerCase();
+  const documento = campo(CAMPOS_CEDULA.documento).replace(/^0+/, "");
+  const apellido1 = campo(CAMPOS_CEDULA.apellido1);
+  if (!/^\d{5,11}$/.test(documento) || !apellido1 || /\d/.test(apellido1)) return null;
+  return {
+    documento,
+    apellidos: titulo(`${apellido1} ${campo(CAMPOS_CEDULA.apellido2)}`),
+    nombres: titulo(`${campo(CAMPOS_CEDULA.nombre1)} ${campo(CAMPOS_CEDULA.nombre2)}`),
+  };
+}
+
+// Lo escaneado entra al cuadro del dictado como si se hubiera dicho, con la
+// coma entre apellidos y nombres para que se repartan bien; despues se
+// sigue dictando o escribiendo los documentos.
+export function dictadoDeCedula(datos: DatosCedula): string {
+  return `${datos.documento} ${datos.apellidos}, ${datos.nombres}`;
+}
+
 // "apellidos Mendoza Torres nombres Hernando" o "Mendoza Torres, Hernando".
 // Sin pistas asumo dos apellidos y el resto nombres (lo normal en
 // Colombia); si no es asi, se corrige en el formulario.

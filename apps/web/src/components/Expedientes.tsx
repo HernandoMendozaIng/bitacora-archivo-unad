@@ -2,7 +2,7 @@
 // de cada caja, tabla por paginas, enlace con la base y exportacion.
 
 import { useEffect, useRef, useState } from "react";
-import type { Caja, DocumentoExpediente, Expediente } from "@bitacora/core";
+import type { Caja, DatosCedula, DocumentoExpediente, Expediente } from "@bitacora/core";
 import {
   SECUENCIA,
   aCatalogo,
@@ -15,6 +15,7 @@ import {
   faltantes,
   filasParaExportar,
   hastaDocumento,
+  dictadoDeCedula,
   interpretarDictado,
   nombreGrupo,
   esClasificacion,
@@ -29,6 +30,7 @@ import {
 import { borrarExpediente, escucharExpedientes, guardarExpediente, mensajeError } from "../lib/repo";
 import { useDictado } from "../lib/useDictado";
 import { EnlaceBase } from "./EnlaceBase";
+import { EscanerCedula } from "./EscanerCedula";
 import { agregarAlCatalogo, escucharCatalogo, leerBase } from "../lib/base";
 
 interface Props {
@@ -261,6 +263,26 @@ function CajaExpedientes({ catalogo, cedula, nombre, idPublico, caja, expediente
     else voz.empezar(dictado);
   }
 
+  // Lo escaneado entra al cuadro del dictado como si lo hubiera dicho, asi
+  // despues sigo dictando o escribiendo los documentos. Si ya habia dictado
+  // los documentos sin el nombre, los conservo detras.
+  const [escaneando, setEscaneando] = useState(false);
+  function abrirEscaner() {
+    voz.detener();
+    setEscaneando(true);
+  }
+  function alEscanear(datos: DatosCedula) {
+    setEscaneando(false);
+    const texto = dictadoDeCedula(datos);
+    const previo = dictado.trim();
+    aplicarDictado(previo && !interpretarDictado(previo, catalogo).documento ? `${texto} ${previo}` : texto);
+    setError("");
+    setAviso(`Leído de la cédula: ${datos.apellidos} ${datos.nombres} (${datos.documento}).`);
+    // Al cerrar, el foco vuelve a "Escanear cédula"; lo suelto para que el
+    // Espacio arranque el dictado y no vuelva a abrir el escaner.
+    requestAnimationFrame(() => (document.activeElement as HTMLElement | null)?.blur());
+  }
+
   // Espacio prende y apaga el dictado y Enter guarda, para ir de
   // expediente en expediente sin tocar botones. El Espacio no actua
   // mientras se escribe en un campo (ahi es un espacio). Enter en los
@@ -396,10 +418,17 @@ function CajaExpedientes({ catalogo, cedula, nombre, idPublico, caja, expediente
                   {voz.escuchando ? "Detener" : dictado ? "Seguir dictando" : "Dictar expediente"}
                 </button>
               )}
+              <button type="button" className="btn-secondary escanear" onClick={abrirEscaner}>
+                <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden>
+                  <path d="M2 6V3h3M15 3h3v3M18 14v3h-3M5 17H2v-3M5 7v6M8 7v6M10 7v6M13 7v6M15 7v6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                </svg>
+                Escanear cédula
+              </button>
               <span className="hint">
                 Ej.: “uno cero nueve seis tres siete dos ocho cuatro cinco, Mendoza Torres Hernando, hasta el ICFES, falta
                 diploma, adicional certificado de notas dos páginas”. El número puedes decirlo cifra por cifra.
                 {voz.disponible && <> <kbd>Espacio</kbd> inicia y detiene el dictado.</>} <kbd>Enter</kbd> guarda el expediente.
+                {" "}Con <strong>Escanear cédula</strong> se leen el número, los apellidos y los nombres del código de barras del reverso.
               </span>
             </div>
             <label htmlFor="exp-dictado" className="sr-only">Dictado</label>
@@ -554,6 +583,7 @@ function CajaExpedientes({ catalogo, cedula, nombre, idPublico, caja, expediente
             )}
           </div>
         </form>
+        {escaneando && <EscanerCedula onLeido={alEscanear} onCerrar={() => setEscaneando(false)} />}
       </section>
 
       <section className="card tabla-card">
