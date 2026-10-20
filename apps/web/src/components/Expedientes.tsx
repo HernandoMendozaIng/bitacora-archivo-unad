@@ -428,7 +428,7 @@ function CajaExpedientes({ catalogo, cedula, nombre, idPublico, caja, expediente
                 Ej.: “uno cero nueve seis tres siete dos ocho cuatro cinco, Mendoza Torres Hernando, hasta el ICFES, falta
                 diploma, adicional certificado de notas dos páginas”. El número puedes decirlo cifra por cifra.
                 {voz.disponible && <> <kbd>Espacio</kbd> inicia y detiene el dictado.</>} <kbd>Enter</kbd> guarda el expediente.
-                {" "}Con <strong>Escanear cédula</strong> se leen el número, los apellidos y los nombres del código de barras del reverso.
+                {" "}Con <strong>Escanear cédula</strong> se leen el número, los apellidos y los nombres de la cédula o su fotocopia, por el frente o por el reverso.
               </span>
             </div>
             <label htmlFor="exp-dictado" className="sr-only">Dictado</label>

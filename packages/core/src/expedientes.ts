@@ -523,6 +523,119 @@ export function leerCodigoCedula(bytes: Uint8Array): DatosCedula | null {
   };
 }
 
+// El frente de la cedula amarilla (o su fotocopia) leido con OCR: el numero,
+// debajo los apellidos y debajo los nombres, cada uno con su rotulo debajo.
+// El OCR mete ruido (la firma, el fondo de seguridad), asi que de cada renglon
+// tomo solo el tramo mas largo de palabras en mayuscula y descarto los
+// rotulos, aunque vengan mal leidos ("NDMBRES").
+const ROTULOS_CEDULA = [
+  "REPUBLICA", "COLOMBIA", "IDENTIFICACION", "PERSONAL", "CEDULA", "CIUDADANIA", "NUMERO",
+  "APELLIDOS", "NOMBRES", "FIRMA", "FECHA", "NACIMIENTO", "LUGAR", "ESTATURA", "SEXO", "EXPEDICION",
+];
+const CONECTORES = new Set(["DE", "DEL", "LA", "LAS", "LOS"]);
+
+function distancia(a: string, b: string): number {
+  const fila = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let diagonal = fila[0];
+    fila[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const arriba = fila[j];
+      fila[j] = Math.min(fila[j] + 1, fila[j - 1] + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1));
+      diagonal = arriba;
+    }
+  }
+  return fila[b.length];
+}
+
+function esRotulo(palabra: string): boolean {
+  const p = sinTildes(palabra);
+  return ROTULOS_CEDULA.some((r) => distancia(p, r) <= (r.length > 6 ? 2 : 1));
+}
+
+// La palabra cuenta si tiene tres letras o mas (o es "de", "la"...), no es
+// un rotulo y no es ruido de una sola letra repetida ("AAA").
+function palabraDeNombre(palabra: string): boolean {
+  if (CONECTORES.has(palabra)) return true;
+  return palabra.length >= 3 && !/^(.)\1+$/.test(palabra) && !esRotulo(palabra);
+}
+
+function tramoDeNombre(renglon: string): string {
+  let mejor = "";
+  for (const m of renglon.matchAll(/[A-ZÑÁÉÍÓÚÜ]+(?:\s+[A-ZÑÁÉÍÓÚÜ]+)*/g)) {
+    const tramos: string[][] = [[]];
+    for (const p of m[0].split(/\s+/)) {
+      if (palabraDeNombre(p)) tramos[tramos.length - 1].push(p);
+      else tramos.push([]);
+    }
+    for (const t of tramos) {
+      // "De la Hoz" empieza con conectores; al final sobran.
+      while (CONECTORES.has(t[t.length - 1])) t.pop();
+      if (t.every((p) => CONECTORES.has(p))) continue;
+      const texto = t.join(" ");
+      if (texto.replace(/\s/g, "").length >= 3 && texto.length > mejor.length) mejor = texto;
+    }
+  }
+  return mejor;
+}
+
+// Cada valor va encima de su rotulo: los apellidos entre el numero y
+// "APELLIDOS", los nombres entre "APELLIDOS" y "NOMBRES". En cada tramo me
+// quedo con el renglon de mas letras (el ruido suele ser corto). Si el OCR
+// no vio los rotulos, tomo los dos primeros renglones con nombre.
+function tieneRotulo(renglon: string, rotulo: string): boolean {
+  return (renglon.match(/[A-ZÑÁÉÍÓÚÜ]{4,}/g) ?? []).some((p) => distancia(sinTildes(p), rotulo) <= 2);
+}
+
+export function leerFrenteCedula(texto: string): DatosCedula | null {
+  const renglones = texto.split(/\n/);
+  // Si no se ve ningun rotulo de la cedula, el texto es ruido (por ejemplo,
+  // la foto de lado): no invento un numero con lo que salga.
+  if (!renglones.some((r) => ["COLOMBIA", "CIUDADANIA", "APELLIDOS", "NOMBRES"].some((rotulo) => tieneRotulo(r, rotulo)))) return null;
+  const numero = /\d{1,3}(?:[.,:;' ]?\d{3}){2,3}|\d{6,10}/;
+  const conNumero = renglones.findIndex((r) => numero.test(r));
+  if (conNumero < 0) return null;
+  const documento = renglones[conNumero].match(numero)![0].replace(/\D/g, "");
+  if (documento.length < 6 || documento.length > 10) return null;
+
+  const despues = renglones.slice(conNumero + 1, conNumero + 12).map((r) => ({ r, tramo: tramoDeNombre(r) }));
+  const rotuloApellidos = despues.findIndex((x) => tieneRotulo(x.r, "APELLIDOS"));
+  const rotuloNombres = despues.findIndex((x, i) => i > rotuloApellidos && tieneRotulo(x.r, "NOMBRES"));
+  const masLargo = (tramo: typeof despues) =>
+    tramo.reduce((mejor, x) => (x.tramo.replace(/\s/g, "").length > mejor.replace(/\s/g, "").length ? x.tramo : mejor), "");
+  let apellidos: string;
+  let nombres: string;
+  if (rotuloApellidos >= 0) {
+    apellidos = masLargo(despues.slice(0, rotuloApellidos));
+    nombres = masLargo(despues.slice(rotuloApellidos + 1, rotuloNombres >= 0 ? rotuloNombres : rotuloApellidos + 4));
+  } else {
+    [apellidos = "", nombres = ""] = despues.map((x) => x.tramo).filter(Boolean);
+  }
+  const formato = (t: string) => (t ? titulo(t.toLowerCase()) : "");
+  return { documento, apellidos: formato(apellidos), nombres: formato(nombres) };
+}
+
+// Varias lecturas OCR de la misma foto: en cada campo gana el valor que mas
+// se repite y, si empatan, el de mas letras (el ruido suele ser corto).
+export function votarLecturas(lecturas: DatosCedula[]): DatosCedula | null {
+  if (!lecturas.length) return null;
+  const ganador = (valores: string[]) => {
+    const cuenta = new Map<string, number>();
+    for (const v of valores) if (v) cuenta.set(v, (cuenta.get(v) ?? 0) + 1);
+    let mejor = "";
+    for (const [v, n] of cuenta) {
+      const nm = cuenta.get(mejor) ?? 0;
+      if (n > nm || (n === nm && v.replace(/\s/g, "").length > mejor.replace(/\s/g, "").length)) mejor = v;
+    }
+    return mejor;
+  };
+  return {
+    documento: ganador(lecturas.map((l) => l.documento)),
+    apellidos: ganador(lecturas.map((l) => l.apellidos)),
+    nombres: ganador(lecturas.map((l) => l.nombres)),
+  };
+}
+
 // Lo escaneado entra al cuadro del dictado como si se hubiera dicho, con la
 // coma entre apellidos y nombres para que se repartan bien; despues se
 // sigue dictando o escribiendo los documentos.

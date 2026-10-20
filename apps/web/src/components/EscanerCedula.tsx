@@ -1,21 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { leerCodigoCedula, type DatosCedula } from "@bitacora/core";
-
-type Lector = (imagen: Blob | ImageData) => Promise<{ bytes: Uint8Array }[]>;
-
-// El lector de codigos (WebAssembly) pesa: se descarga la primera vez que
-// se abre el escaner y queda listo para los siguientes.
-let lector: Promise<Lector> | null = null;
-function cargarLector(): Promise<Lector> {
-  lector ??= Promise.all([import("zxing-wasm/reader"), import("zxing-wasm/reader/zxing_reader.wasm?url")]).then(
-    ([zxing, { default: wasm }]) => {
-      zxing.prepareZXingModule({ overrides: { locateFile: (ruta: string, prefijo: string) => (ruta.endsWith(".wasm") ? wasm : prefijo + ruta) } });
-      return (imagen) => zxing.readBarcodes(imagen, { formats: ["PDF417"], tryHarder: true, maxNumberOfSymbols: 1 });
-    },
-  );
-  lector.catch(() => (lector = null));
-  return lector;
-}
+import type { DatosCedula } from "@bitacora/core";
+import { leerCedula, prepararLectores, type Lectura } from "../lib/leerCedula";
 
 // Lo que tiene la camara para tomar una foto a resolucion completa (Chrome
 // y Edge; Safari no la trae).
@@ -25,12 +10,12 @@ interface CapturaFoto {
 type ConstructorCaptura = new (pista: MediaStreamTrack) => CapturaFoto;
 
 const TIEMPO_ANALISIS = 5000;
-const NO_ES_CEDULA = "Ese código no es el de una cédula amarilla o una tarjeta de identidad.";
 // En el celular (pantalla tactil) no hay Espacio: se toma con el boton
 // redondo, como en la app de la camara.
 const TACTIL = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
 const ACCION = TACTIL ? "toca el botón redondo" : "oprime Espacio";
-const LISTO = `Pon el reverso dentro del recuadro y ${ACCION} para tomar la foto.`;
+const LISTO = `Pon la cédula, o su fotocopia, dentro del recuadro y ${ACCION} para tomar la foto.`;
+const SIN_CAMARA = "Toma o sube una foto de la cédula, por el frente o por el reverso.";
 
 const esperar = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null), ms));
 
@@ -39,10 +24,10 @@ interface Props {
   onCerrar: () => void;
 }
 
-// Escaneo el codigo de barras del reverso de la cedula (o de su fotocopia en
-// la carpeta): con Espacio tomo la foto, que no se guarda, y la analizo
-// hasta 5 segundos. Si la camara no esta o no da permiso, queda tomar o
-// subir una foto del reverso.
+// Escaneo la cedula (o su fotocopia en la carpeta) por el frente o por el
+// reverso: con Espacio, o el boton redondo en el celular, tomo la foto, que
+// no se guarda, y la analizo hasta 5 segundos. Si la camara no esta o no da
+// permiso, queda tomar o subir una foto.
 export function EscanerCedula({ onLeido, onCerrar }: Props) {
   const dialogoRef = useRef<HTMLDialogElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -58,29 +43,30 @@ export function EscanerCedula({ onLeido, onCerrar }: Props) {
     dialogoRef.current?.showModal();
   }, []);
 
-  // Prendo la camara y dejo el lector cargado para que la foto se analice
-  // apenas se tome.
+  // Prendo la camara y dejo los lectores cargados para que la foto se
+  // analice apenas se tome.
   useEffect(() => {
     vivoRef.current = true;
     let flujo: MediaStream | null = null;
 
     async function arrancar() {
-      const lectorListo = cargarLector();
+      const lectoresListos = prepararLectores();
+      lectoresListos.catch(() => {});
       if (!navigator.mediaDevices?.getUserMedia) {
         setSinCamara(true);
-        setEstado("Este navegador no deja usar la cámara. Toma o sube una foto del reverso.");
+        setEstado(`Este navegador no deja usar la cámara. ${SIN_CAMARA}`);
         return;
       }
       try {
         flujo = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 3840 }, height: { ideal: 2160 } },
           audio: false,
         });
       } catch (err) {
         if (!vivoRef.current) return;
         setSinCamara(true);
         const permiso = err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "SecurityError");
-        setEstado(permiso ? "El navegador no dio permiso para usar la cámara. Toma o sube una foto del reverso." : "No se encontró una cámara. Toma o sube una foto del reverso.");
+        setEstado(`${permiso ? "El navegador no dio permiso para usar la cámara." : "No se encontró una cámara."} ${SIN_CAMARA}`);
         return;
       }
       if (!vivoRef.current) return flujo.getTracks().forEach((t) => t.stop());
@@ -88,9 +74,9 @@ export function EscanerCedula({ onLeido, onCerrar }: Props) {
       const video = videoRef.current!;
       video.srcObject = flujo;
       await video.play().catch(() => {});
-      setEstado("Cargando el lector…");
+      setEstado("Cargando el lector (la primera vez tarda unos segundos)…");
       try {
-        await lectorListo;
+        await lectoresListos;
       } catch {
         if (vivoRef.current) setEstado("No se pudo cargar el lector. Revisa tu conexión y vuelve a abrir el escáner.");
         return;
@@ -107,73 +93,58 @@ export function EscanerCedula({ onLeido, onCerrar }: Props) {
     };
   }, []);
 
-  // Primero pruebo una foto a resolucion completa (mas nitida que el video,
-  // y el PDF417 es muy denso); si no sale, sigo con cuadros del video hasta
-  // completar los 5 segundos, por si la primera salio movida.
-  async function tomarFoto() {
-    const video = videoRef.current;
-    if (!lista || !video || analizandoRef.current) return;
+  type Imagen = { fuente: CanvasImageSource; ancho: number; alto: number };
+
+  async function analizar(obtener: () => Promise<Imagen | null>, ayuda: string) {
+    if (analizandoRef.current) return;
     analizandoRef.current = true;
     setAnalizando(true);
     setEstado("Analizando la foto…");
     const limite = Date.now() + TIEMPO_ANALISIS;
-    const leer = await cargarLector();
-    let noEsCedula = false;
-    const probar = async (imagen: Blob | ImageData) => {
-      const [codigo] = await leer(imagen).catch(() => []);
-      if (!codigo) return null;
-      const datos = leerCodigoCedula(codigo.bytes);
-      if (!datos) noEsCedula = true;
-      return datos;
-    };
-
-    let datos: DatosCedula | null = null;
-    const pista = flujoRef.current?.getVideoTracks()[0];
-    const Captura = (window as unknown as { ImageCapture?: ConstructorCaptura }).ImageCapture;
-    if (pista && Captura) {
-      const foto = await Promise.race([new Captura(pista).takePhoto().catch(() => null), esperar(2500)]);
-      if (foto) datos = await probar(foto);
+    let lectura: Lectura = { datos: null, otroCodigo: false };
+    try {
+      const imagen = await obtener();
+      if (imagen) lectura = await leerCedula(imagen.fuente, imagen.ancho, imagen.alto, limite);
+    } catch {
+      // Sin lectura: abajo se muestra la ayuda.
     }
-    const lienzo = document.createElement("canvas");
-    const ctx = lienzo.getContext("2d", { willReadFrequently: true });
-    while (!datos && ctx && vivoRef.current && Date.now() < limite) {
-      if (!video.videoWidth) {
-        await esperar(100);
-        continue;
-      }
-      lienzo.width = video.videoWidth;
-      lienzo.height = video.videoHeight;
-      ctx.drawImage(video, 0, 0);
-      datos = await probar(ctx.getImageData(0, 0, lienzo.width, lienzo.height));
-    }
-
     analizandoRef.current = false;
     if (!vivoRef.current) return;
     setAnalizando(false);
-    if (datos) return onLeido(datos);
-    setEstado(
-      noEsCedula
-        ? NO_ES_CEDULA
-        : `No se pudo leer el código. Acércalo hasta que llene el recuadro, que se vea nítido y sin reflejos, y ${ACCION} otra vez.`,
-    );
+    if (lectura.datos) return onLeido(lectura.datos);
+    setEstado(lectura.otroCodigo ? "Ese código no es el de una cédula amarilla o una tarjeta de identidad." : ayuda);
   }
 
-  async function leerFoto(archivo: File | undefined) {
-    if (!archivo || analizandoRef.current) return;
-    analizandoRef.current = true;
-    setAnalizando(true);
-    setEstado("Leyendo la foto…");
-    try {
-      const [codigo] = await (await cargarLector())(archivo);
-      const datos = codigo && leerCodigoCedula(codigo.bytes);
-      if (datos) return onLeido(datos);
-      setEstado(codigo ? NO_ES_CEDULA : "No se encontró el código en la foto. Tómala de cerca, derecha y con buena luz.");
-    } catch {
-      setEstado("No se pudo leer la foto. Revisa tu conexión e inténtalo de nuevo.");
-    } finally {
-      analizandoRef.current = false;
-      if (vivoRef.current) setAnalizando(false);
-    }
+  // La foto a resolucion completa si la camara la da (mas nitida); si no, el
+  // cuadro del video en ese instante.
+  function tomarFoto() {
+    const video = videoRef.current;
+    if (!lista || !video) return;
+    analizar(async () => {
+      const pista = flujoRef.current?.getVideoTracks()[0];
+      const Captura = (window as unknown as { ImageCapture?: ConstructorCaptura }).ImageCapture;
+      if (pista && Captura) {
+        const foto = await Promise.race([new Captura(pista).takePhoto().catch(() => null), esperar(2000)]);
+        if (foto) {
+          const mapa = await createImageBitmap(foto);
+          return { fuente: mapa, ancho: mapa.width, alto: mapa.height };
+        }
+      }
+      if (!video.videoWidth) return null;
+      const cuadro = document.createElement("canvas");
+      cuadro.width = video.videoWidth;
+      cuadro.height = video.videoHeight;
+      cuadro.getContext("2d")!.drawImage(video, 0, 0);
+      return { fuente: cuadro, ancho: cuadro.width, alto: cuadro.height };
+    }, `No se pudo leer la cédula. Acércala hasta que llene el recuadro, que se vea nítida y sin reflejos, y ${ACCION} otra vez. También puedes subir una foto.`);
+  }
+
+  function leerFoto(archivo: File | undefined) {
+    if (!archivo) return;
+    analizar(async () => {
+      const mapa = await createImageBitmap(archivo);
+      return { fuente: mapa, ancho: mapa.width, alto: mapa.height };
+    }, "No se pudo leer la cédula en la foto. Tómala de cerca, derecha y con buena luz.");
   }
 
   // Espacio toma la foto, este donde este el foco. Escucho antes que el
@@ -205,8 +176,8 @@ export function EscanerCedula({ onLeido, onCerrar }: Props) {
         <div>
           <h2 id="titulo-escaner">Escanear cédula</h2>
           <p className="hint">
-            El código de barras del reverso de la cédula amarilla o de la tarjeta de identidad. La cédula digital no
-            se puede escanear: su código está cifrado.
+            Por el frente (número, apellidos y nombres impresos) o por el código de barras del reverso, también en la
+            fotocopia de la carpeta.
           </p>
         </div>
         {!sinCamara && (

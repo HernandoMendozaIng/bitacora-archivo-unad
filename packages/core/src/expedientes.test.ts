@@ -2,7 +2,7 @@
 // Se corren con `npm test`.
 
 import { describe, expect, it } from "vitest";
-import { dictadoDeCedula, leerCodigoCedula, documentosDictados, observacionFaltantes, filasParaExportar, aCatalogo, aplicarNivel, nuevosParaCatalogo, cuadreCarpetas, textoCuadre, documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
+import { dictadoDeCedula, leerCodigoCedula, leerFrenteCedula, votarLecturas, documentosDictados, observacionFaltantes, filasParaExportar, aCatalogo, aplicarNivel, nuevosParaCatalogo, cuadreCarpetas, textoCuadre, documentoPorPagina, faltantes, interpretarDictado, numerosEnCifras, ordenarPorDocumento, paginar, unirSinRepetir } from "./expedientes";
 
 const nombres = (d: { documentos: { nombre: string }[] }) => d.documentos.map((x) => x.nombre);
 const paginas = (d: { documentos: { nombre: string; paginas: number }[] }) =>
@@ -365,5 +365,60 @@ describe("leerCodigoCedula", () => {
     const d = interpretarDictado(`${dictadoDeCedula(datos)} hasta el ICFES, falta diploma`);
     expect([d.documento, d.apellidos, d.nombres]).toEqual(["1096372845", "Barrios", "Ana María"]);
     expect(faltantes(d.documentos)).toEqual(["Diploma de bachiller"]);
+  });
+});
+
+describe("leerFrenteCedula", () => {
+  // Texto tal como lo devolvio el OCR de fotocopias reales (datos cambiados).
+  const fotocopia = `MEE TTD iman :
+a MTS cun eds TT
+| REPÚBLICA DE COLOMBIA
+—— IDENTIFICACI N PERSONAL
+CÉDULA DE CIUDADANÍA -——
+—wmeno 1.074:863:259 + as
++ FERNANDEZ MONTAÑO. y E :
+a ; - 1 Md A NA FOIE | y E
+y APELLIDOS 0 pi UN a Ue AAA
+a : A a e A eo 2 e AE
+7 LEIDY CAROLINA 7. LE
+e FIT e NT a e a
+| NDMBRES — UA Cra A
+A ENTO 04 AGO 200`;
+
+  it("saca el numero, los apellidos y los nombres entre el ruido", () => {
+    expect(leerFrenteCedula(fotocopia)).toEqual({ documento: "1074863259", apellidos: "Fernandez Montaño", nombres: "Leidy Carolina" });
+  });
+
+  it("con el numero mal puntuado y sin los rotulos", () => {
+    const texto = `- CÉDULA DE CIUDADANÍA
+mo 1.074:863259 7 -
++ FERNANDEZ MONTAÑO"".-== | e
+A EA.
+CLEIDY CAROLINA". 7. --7:-- BE
+RAM ENTO, 04-AGO-2001 |`;
+    expect(leerFrenteCedula(texto)).toEqual({ documento: "1074863259", apellidos: "Fernandez Montaño", nombres: "Cleidy Carolina" });
+  });
+
+  it("apellidos con de la y un solo nombre", () => {
+    const texto = `NUMERO 72.598.134\nDE LA HOZ ARRIETA\nAPELLIDOS\nANA\nNOMBRES`;
+    expect(leerFrenteCedula(texto)).toEqual({ documento: "72598134", apellidos: "De la Hoz Arrieta", nombres: "Ana" });
+  });
+
+  it("sin numero, o sin ningun rotulo de la cedula (foto de lado), no hay nada", () => {
+    expect(leerFrenteCedula("REPUBLICA DE COLOMBIA\nFERNANDEZ MONTAÑO")).toBeNull();
+    expect(leerFrenteCedula("Saenz “076628” POOL bemol\nYNvaYvaNIO 30 vindao\nVido did NOLOVOLLÍNSOL")).toBeNull();
+  });
+});
+
+describe("votarLecturas", () => {
+  it("gana lo que mas se repite y, si empata, lo mas largo", () => {
+    const lecturas = [
+      { documento: "1074863259", apellidos: "Fernandez Montaño", nombres: "Eidy Caro" },
+      { documento: "107486325", apellidos: "Fernandez Montaño", nombres: "Lleidy Carolina" },
+      { documento: "1074863259", apellidos: "Fernandez Montaño", nombres: "Dos" },
+      { documento: "1074863259", apellidos: "", nombres: "Leidy Carolin" },
+    ];
+    expect(votarLecturas(lecturas)).toEqual({ documento: "1074863259", apellidos: "Fernandez Montaño", nombres: "Lleidy Carolina" });
+    expect(votarLecturas([])).toBeNull();
   });
 });
