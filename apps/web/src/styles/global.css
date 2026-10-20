@@ -475,6 +475,18 @@ dialog.modal.escaner { width: min(640px, calc(100vw - 32px)); }
 }
 @keyframes destello { from { opacity: 0.85; } to { opacity: 0.18; } }
 @media (prefers-reduced-motion: reduce) { .escaner-visor.analizando::after { animation: none; opacity: 0.18; } }
+/* Boton redondo para tomar la foto en el celular, como el de la camara */
+.obturador {
+  display: block; margin: 0 auto; width: 76px; height: 76px; padding: 5px;
+  border-radius: 999px; border: 4px solid var(--accent); background: var(--surface);
+}
+.obturador span {
+  display: block; width: 100%; height: 100%; border-radius: 999px; background: var(--accent);
+  transition: transform 0.12s ease-out;
+}
+.obturador:active span { transform: scale(0.86); }
+.obturador[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+.obturador[aria-disabled="true"]:active span { transform: none; }
 .modal-pie button[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .modal-pie button kbd { margin-left: 6px; }
 .escaner-estado { margin: 0; min-height: 1.5em; color: var(--ink-soft); }

@@ -26,7 +26,11 @@ type ConstructorCaptura = new (pista: MediaStreamTrack) => CapturaFoto;
 
 const TIEMPO_ANALISIS = 5000;
 const NO_ES_CEDULA = "Ese código no es el de una cédula amarilla o una tarjeta de identidad.";
-const LISTO = "Pon el reverso dentro del recuadro y oprime Espacio para tomar la foto.";
+// En el celular (pantalla tactil) no hay Espacio: se toma con el boton
+// redondo, como en la app de la camara.
+const TACTIL = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+const ACCION = TACTIL ? "toca el botón redondo" : "oprime Espacio";
+const LISTO = `Pon el reverso dentro del recuadro y ${ACCION} para tomar la foto.`;
 
 const esperar = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null), ms));
 
@@ -150,7 +154,7 @@ export function EscanerCedula({ onLeido, onCerrar }: Props) {
     setEstado(
       noEsCedula
         ? NO_ES_CEDULA
-        : "No se pudo leer el código. Acércalo hasta que llene el recuadro, que se vea nítido y sin reflejos, y oprime Espacio otra vez.",
+        : `No se pudo leer el código. Acércalo hasta que llene el recuadro, que se vea nítido y sin reflejos, y ${ACCION} otra vez.`,
     );
   }
 
@@ -211,6 +215,17 @@ export function EscanerCedula({ onLeido, onCerrar }: Props) {
             <span className="escaner-guia" aria-hidden />
           </div>
         )}
+        {!sinCamara && TACTIL && (
+          <button
+            type="button"
+            className="obturador"
+            onClick={tomarFoto}
+            aria-disabled={!lista || analizando}
+            aria-label={analizando ? "Analizando la foto" : "Tomar foto"}
+          >
+            <span aria-hidden />
+          </button>
+        )}
         <p className="escaner-estado" role="status">{estado}</p>
       </div>
       <div className="modal-pie">
@@ -227,7 +242,7 @@ export function EscanerCedula({ onLeido, onCerrar }: Props) {
         </label>
         <div className="derecha">
           <button type="button" className="btn-secondary" onClick={onCerrar}>Cancelar</button>
-          {!sinCamara && (
+          {!sinCamara && !TACTIL && (
             <button type="button" className="btn-primary" onClick={tomarFoto} aria-disabled={!lista || analizando}>
               {analizando ? "Analizando…" : <>Tomar foto <kbd>Espacio</kbd></>}
             </button>
