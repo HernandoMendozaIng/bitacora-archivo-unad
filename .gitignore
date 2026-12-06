@@ -12,3 +12,6 @@ firestore-debug.log
 .DS_Store
 .vercel
 *.tsbuildinfo
+
+# Configuración local del editor
+.claude/
