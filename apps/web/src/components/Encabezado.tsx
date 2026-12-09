@@ -3,6 +3,7 @@
 import type { Usuario } from "@bitacora/core";
 import { useModo } from "../lib/modo";
 import { BotonTema } from "./BotonTema";
+import { MARCA } from "../demo";
 
 const NOMBRE_MODO = { monitor: "modo monitor", ryc: "modo Registro y Control", director: "modo director" };
 
@@ -21,7 +22,7 @@ export function Encabezado({ usuario, detalle, titulo = "Bitácora de Archivo", 
   return (
     <header className="app-header">
       <div className="titulo">
-        <div className="eyebrow">Registro documental · UNAD</div>
+        <div className="eyebrow">{MARCA}</div>
         <h1>{titulo}</h1>
       </div>
       <div className="usuario-chip">

@@ -15,3 +15,7 @@ firestore-debug.log
 
 # Configuración local del editor
 .claude/
+
+# Demo (datos ficticios)
+apps/web/.env.demo
+apps/web/dist-demo

@@ -30,6 +30,7 @@ import type { useEquipo } from "../lib/useEquipo";
 import { useFirmas } from "../lib/useFirmas";
 import { descargar as descargarArchivo } from "../lib/descargar";
 import { HojaConjunta } from "./HojaConjunta";
+import { DEMO } from "../demo";
 import "../styles/reporte.css";
 
 interface Props {
@@ -212,7 +213,7 @@ export function Informe({ usuario, cajas, metas, equipo }: Props) {
         >
           <div className="reporte-hoja" ref={hojaRef}>
             <div className="reporte-encabezado">
-              <img className="reporte-logo" src={logo} alt="UNAD" />
+              {!DEMO && <img className="reporte-logo" src={logo} alt="UNAD" />}
               <div className="reporte-titulo">
                 <div className="etiqueta">
                   Informe {modo === "conjunto" ? `conjunto ${tipo}` : tipo} de archivo

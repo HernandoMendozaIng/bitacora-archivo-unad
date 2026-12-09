@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { pinValido } from "@bitacora/core";
 import { IngresoError, configuracionInicial, ingresar, sistemaIniciado, type Sesion } from "../lib/cuentas";
 import { BotonTema } from "./BotonTema";
+import { DEMO, MARCA } from "../demo";
 
 interface Props {
   onIngreso: (sesion: Sesion) => void;
@@ -27,7 +28,7 @@ export function Login({ onIngreso }: Props) {
       <div className="login-tema"><BotonTema /></div>
       <div className="login-card">
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div className="eyebrow">Registro documental · UNAD</div>
+          <div className="eyebrow">{MARCA}</div>
           <h1>Bitácora de Archivo</h1>
         </div>
         {error && <div className="error-msg">{error}</div>}
@@ -64,6 +65,18 @@ function FormIngreso({ onIngreso }: Props) {
   return (
     <form className="form" onSubmit={continuar}>
       <p className="hint" style={{ margin: 0 }}>Entra con tu cédula y tu PIN de 6 dígitos.</p>
+      {DEMO && (
+        <div className="aviso">
+          <span>
+            <strong>Demo con datos ficticios.</strong> Nombres, cédulas y expedientes son inventados. Entra con la
+            cédula <strong>{DEMO.cedula}</strong> y el PIN <strong>{DEMO.pin}</strong>; desde el perfil puedes cambiar
+            entre los modos monitor, Registro y Control y director.
+          </span>
+          <button type="button" className="btn-secondary" onClick={() => { setCedula(DEMO?.cedula ?? ""); setPin(DEMO?.pin ?? ""); }}>
+            Usar la cuenta demo
+          </button>
+        </div>
+      )}
       <div className="field">
         <label htmlFor="cedula">Número de cédula</label>
         <input id="cedula" value={cedula} onChange={(e) => setCedula(e.target.value)} inputMode="numeric" autoComplete="username" autoFocus />
